@@ -1,36 +1,60 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# HalluciGuard frontend
 
-## Getting Started
+The Next.js `/chat` workspace sends guest text queries to the canonical
+HalluciGuard `POST /verify` API. It never substitutes a simulated verdict or
+evidence on failure. Account actions, file ingestion and flow creation are not
+wired on this route. Conversation recents are in memory for the current page;
+individual requests do not send prior turns or account tokens.
 
-First, run the development server:
+## Local use
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```sh
+npm ci --ignore-scripts
+NEXT_PUBLIC_BACKEND_URL=http://127.0.0.1:8000 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Visit `http://localhost:3000/chat`. The backend must already be running and
+must allow the app's origin in `CORS_ORIGINS` for cross-origin requests. Set
+`NEXT_PUBLIC_BACKEND_URL` at build time in non-development environments. This
+is a public origin, not a secret. If the production frontend is built without
+it, the workspace does not send the query and reports missing configuration.
+This change does not alter backend settings, deployment configuration, or any
+n8n workflow.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Verification contract
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Only a nonempty `final_response` with terminal status `accepted`, verification
+status `verified_and_accepted`, and Judge decision `ACCEPT` is displayed as a
+released answer. Unknown/partial terminal data does not authorize release.
+Rejected or escalated runs show no answer; any returned claims and passages are
+diagnostics. Agent stages reflect `agent_outcomes`; an absent trace and an
+explicit not-required stage are different states. The UI does not infer
+progress percentages from elapsed time, or infer independent sources from a
+passage count.
 
-## Learn More
+## Offline contract checks
 
-To learn more about Next.js, take a look at the following resources:
+```sh
+node --test test/verify-chat.test.mjs
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The check includes a loopback HTTP fixture and does not use a live
+verification provider. It verifies response mapping, transport errors,
+withheld answers, missing trace data, and source URL filtering.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Optional browser smoke test
 
-## Deploy on Vercel
+Build with the loopback fixture address:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```sh
+NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_BACKEND_URL=http://127.0.0.1:18765 npm run build
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+With Playwright Core resolvable by Node, and a Chromium executable available
+(either the installed Playwright browser or the `CHROMIUM_BIN` environment
+variable), run `node test/verify-chat.browser.cjs`. The script binds ports
+18765 and 18766 on `127.0.0.1`, runs the production standalone frontend, and
+blocks external browser requests. It exercises the released, human-review
+and transport-failure paths at desktop width and release at 390 px. These
+synthetic tests do not certify model quality, provider health, authentication,
+or performance at production load.

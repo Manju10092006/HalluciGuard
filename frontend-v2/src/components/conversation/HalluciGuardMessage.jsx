@@ -8,7 +8,7 @@ import { AgentActivity } from './AgentActivity'
 
 export function HalluciGuardMessage({ message, onOpenSource }) {
   return (
-    <div className="halluciguard-message-row">
+    <article className="halluciguard-message-row" aria-label="Verification result">
       <div className="message-header-row">
         <BrandMark size={18} />
         <span className="agent-name-tag">HalluciGuard</span>
@@ -18,9 +18,13 @@ export function HalluciGuardMessage({ message, onOpenSource }) {
       </div>
 
       <div className="message-body">
+        <header className="case-file-heading">
+          <span className="case-file-index">CASE FILE / VERIFICATION</span>
+          <span className="case-file-tally">{message.claims?.length || 0} claims / {message.sources?.length || 0} passages</span>
+        </header>
         {/* Priority 1: Answer text */}
         <div className="answer-text">
-          <p>{message.text}</p>
+          <p className="case-file-answer">{message.text}</p>
         </div>
 
         {/* Priority 2: Verification status */}
@@ -35,6 +39,10 @@ export function HalluciGuardMessage({ message, onOpenSource }) {
         {/* Correction before/after if present */}
         {message.correction && (
           <CorrectionView correction={message.correction} />
+        )}
+
+        {message.claimTraceIsDiagnostic && !!message.claims?.length && (
+          <p className="case-file-diagnostic">These reports describe individual claims. The answer remains withheld.</p>
         )}
 
         {/* Priority 3: Evidence Trace */}
@@ -52,7 +60,7 @@ export function HalluciGuardMessage({ message, onOpenSource }) {
         )}
 
         {/* Priority 5: Agent activity pipeline disclosure */}
-        <AgentActivity />
+        <AgentActivity stages={message.stages} />
       </div>
 
       <style>{`
@@ -84,8 +92,43 @@ export function HalluciGuardMessage({ message, onOpenSource }) {
         }
 
         .message-body {
-          padding-left: 26px;
+          padding: clamp(14px, 4vw, 28px);
+          border: 1px solid var(--border);
+          border-radius: 18px;
+          background: var(--surface);
+          min-width: 0;
+          overflow-wrap: anywhere;
           color: var(--text-primary);
+        }
+
+        .case-file-heading {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 8px 16px;
+          flex-wrap: wrap;
+          border-bottom: 1px solid var(--border);
+          padding-bottom: 12px;
+          margin-bottom: 16px;
+          font: 11px/1.4 var(--font-mono, monospace);
+        }
+        .case-file-index {
+          color: var(--text-primary);
+          letter-spacing: .10em;
+          font-weight: 700;
+        }
+        .case-file-tally, .case-file-diagnostic { color: var(--text-secondary); }
+        .case-file-diagnostic {
+          font-size: 12px;
+          margin: 12px 0;
+        }
+        .case-file-answer { max-width: 64ch; }
+        .message-body :is(button, summary, a):focus-visible {
+          outline: 2px solid var(--accent, currentColor);
+          outline-offset: -3px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .halluciguard-message-row { animation: none; }
         }
 
         .answer-text {
@@ -109,6 +152,6 @@ export function HalluciGuardMessage({ message, onOpenSource }) {
           }
         }
       `}</style>
-    </div>
+    </article>
   )
 }
