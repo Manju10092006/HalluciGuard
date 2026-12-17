@@ -58,3 +58,27 @@ blocks external browser requests. It exercises the released, human-review
 and transport-failure paths at desktop width and release at 390 px. These
 synthetic tests do not certify model quality, provider health, authentication,
 or performance at production load.
+
+## Isolated deployment configuration preflight
+
+Run this with the intended public frontend and verifier origins and the
+intended isolated backend settings (not secrets):
+
+```sh
+FRONTEND_ORIGIN=https://preview.example.test \
+NEXT_PUBLIC_BACKEND_URL=https://verifier.example.test \
+CORS_ORIGINS=https://preview.example.test \
+N8N_RETRIEVAL_ENABLED=false \
+node scripts/deployment-preflight.mjs
+
+node --test test/deployment-preflight.test.mjs test/verify-chat.test.mjs
+```
+
+This validates a separate-origin configuration locally without making network
+requests. It does not verify hosted settings, connectivity, credentials,
+latency, or costs. Do not provision the checked-in Render blueprint for a
+no-new-cost preview: it declares a Standard service, a disk, and model
+downloads. An isolated frontend with a synthetic verifier is sufficient to
+review the UI without a live backend, providers, or the existing n8n tunnel.
+A real preview requires an authorized verifier at the intended HTTPS origin,
+an exact matching CORS entry, and confirmation of provider and hosting terms.
