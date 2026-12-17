@@ -12,13 +12,11 @@ export function EmptyVerificationState({
   user
 }) {
   const [inputText, setInputText] = useState('')
-  const [deepVerify, setDeepVerify] = useState(false)
 
   const handleSend = () => {
     if (!inputText.trim() || disabled) return
     onSendMessage({
       text: inputText.trim(),
-      deepVerify,
     })
     setInputText('')
   }
@@ -34,11 +32,9 @@ export function EmptyVerificationState({
     setInputText(promptText)
     onSendMessage({
       text: promptText,
-      deepVerify,
     })
   }
 
-  const userName = user?.name ? user.name.split(' ')[0] : 'Liam'
 
   return (
     <div className="empty-verification-viewport">
@@ -135,14 +131,16 @@ export function EmptyVerificationState({
             <span>Upgrade Plan</span>
           </div>
 
-          <h1 className="greeting-heading">Good morning, {userName}</h1>
-          <p className="greeting-subtitle">Welcome to HalluciGuard, by The General Intelligence Company</p>
+          <h1 className="greeting-heading">Trace the evidence</h1>
+          <p className="greeting-subtitle">Ask a question and inspect the verifier’s claim reports when the service returns.</p>
 
           <div className="composer-card">
             <textarea
               className="composer-input"
               rows={2}
-              placeholder="my name is Connie what can you do?"
+              placeholder="Ask a question…"
+              aria-label="Verification input"
+              maxLength={20000}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -150,18 +148,6 @@ export function EmptyVerificationState({
 
             <div className="composer-bottom">
               <div className="composer-tools">
-                <button className="tool-icon-btn" title="Attach file" aria-label="Attach file">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                    <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-                  </svg>
-                </button>
-
-                <div
-                  className={`mini-toggle ${deepVerify ? 'active' : ''}`}
-                  title="Toggle Deep Verification Mode"
-                  onClick={() => setDeepVerify(!deepVerify)}
-                />
-
                 <button
                   className="tool-icon-btn"
                   title="Enhance prompt"

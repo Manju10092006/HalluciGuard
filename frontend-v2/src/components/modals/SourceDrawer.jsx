@@ -23,8 +23,8 @@ export function SourceDrawer({ source, isOpen, onClose }) {
     >
       <SheetContent
         side="right"
-        className="flex w-[420px] flex-col gap-0 bg-hg-surface p-0 sm:max-w-[420px]"
-        aria-label="Primary source record"
+        className="flex w-full max-w-[420px] flex-col gap-0 bg-hg-surface p-0 sm:max-w-[420px]"
+        aria-label="Evidence passage"
       >
         {source && (
           <>
@@ -32,10 +32,10 @@ export function SourceDrawer({ source, isOpen, onClose }) {
               <div>
                 <SheetTitle className="flex items-center gap-2 text-[14px] font-semibold text-hg-text">
                   <BookOpenCheck size={16} className="text-hg-accent" />
-                  Primary Source Record
+                  Evidence Passage
                 </SheetTitle>
                 <SheetDescription className="mt-0.5 text-[12px] text-hg-muted">
-                  Verified passage and evidence lineage
+                  Reported passage and claim relationship
                 </SheetDescription>
               </div>
             </SheetHeader>
@@ -63,7 +63,7 @@ export function SourceDrawer({ source, isOpen, onClose }) {
               {/* Full passage citation */}
               <div>
                 <span className="mb-2 block text-[11.5px] font-bold uppercase tracking-[0.04em] text-hg-muted">
-                  Verified Passage
+                  Reported passage
                 </span>
                 <blockquote className="rounded-md border-l-[3px] border-hg-accent bg-hg-sunken px-3.5 py-3 text-[13.5px] italic leading-[1.55] text-hg-text">
                   “{source.excerpt}”
@@ -79,23 +79,13 @@ export function SourceDrawer({ source, isOpen, onClose }) {
                   <div className="flex justify-between text-[12.5px]">
                     <dt className="text-hg-text2">Entailment Status</dt>
                     <dd className="font-semibold text-hg-text">
-                      {source.relationshipTone === 'contradicted'
-                        ? 'Direct Contradiction'
-                        : 'Factual Entailment'}
+                      {source.relationship || 'Not reported'}
                     </dd>
                   </div>
-                  <div className="flex justify-between text-[12.5px]">
-                    <dt className="text-hg-text2">Extraction Method</dt>
-                    <dd className="font-semibold text-hg-text">
-                      Passage-level BGE Retrieval
-                    </dd>
-                  </div>
-                  <div className="flex justify-between text-[12.5px]">
-                    <dt className="text-hg-text2">Corpus Index</dt>
-                    <dd className="font-semibold text-hg-text">
-                      Authoritative Primary Record
-                    </dd>
-                  </div>
+                  {source.claimNumber && <div className="flex justify-between text-[12.5px]">
+                    <dt className="text-hg-text2">Claim</dt>
+                    <dd className="font-semibold text-hg-text">{source.claimNumber}</dd>
+                  </div>}
                 </dl>
               </div>
             </div>
