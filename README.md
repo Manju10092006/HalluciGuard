@@ -75,13 +75,17 @@ The production artifact at `artifacts/detector-best/` is a fine-tuned `microsoft
 | Untouched test examples | 18,777 |
 | Training run | 1 epoch, batch size 16, seed 42 |
 | Calibration | Temperature scaling, `T = 0.7586` |
-| Decision threshold | `0.6216` |
-| Held-out accuracy | `0.8655` |
-| Held-out F1 | `0.3907` |
-| Held-out ROC-AUC | `0.8212` |
-| Held-out ECE | `0.1296` |
 
-These are checkpoint metrics from [`test_metrics.json`](artifacts/detector-best/test_metrics.json), not claims of open-world production accuracy. See the [model card](halluciguard_detector/MODEL_CARD.md) and [detector guide](halluciguard_detector/README.md).
+The temperature and the two task-specific thresholds were fitted on development data and applied unchanged to the held-out test split. The learned Detector's recorded results are:
+
+| Held-out task | Threshold | Precision | Recall | F1 | ROC-AUC | Accuracy | ECE |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Contradiction (`CONTRADICTED`) | 0.460 | 0.2449 | 0.5236 | 0.3337 | 0.8500 | 0.9341 | 0.0513 |
+| Verification needed (`CONTRADICTED + NOT_ENOUGH_INFO`) | 0.625 | 0.3096 | 0.5293 | 0.3907 | 0.8212 | 0.8664 | 0.1296 |
+
+Three-class argmax accuracy was 0.8383 and macro-F1 was 0.5072. The 18,777 test examples are heavily imbalanced: 17,258 supported (91.91%), 592 contradicted (3.15%), and 927 with insufficient information (4.94%). Always predicting supported would already achieve 91.91% three-class accuracy; minority-class recall and F1 are more informative. At the recorded thresholds, the model misses approximately 48% of refutations and 47% of claims needing verification.
+
+These are recorded learned-model metrics from [`test_metrics.json`](artifacts/detector-best/test_metrics.json), excluding runtime guards, not fresh evaluation or the accuracy of the full HalluciGuard pipeline. Insufficient evidence is not proof of contradiction; the Detector is a triage signal, not the final Judge. The raw RAGTruth source is not included here, so dataset conversion and independent training reproduction remain unverified in this repository. See the [model card](halluciguard_detector/MODEL_CARD.md) and [detector guide](halluciguard_detector/README.md).
 
 ## Verification pipeline
 
