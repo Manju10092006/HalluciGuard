@@ -47,6 +47,8 @@ const standalone = path.join(next, 'standalone');
       draft_response: 'RAW DRAFT MARKER',
       verifier: { claim_evidence: [{ claim_text: 'The east gate closes at six.', verdict: held ? 'unverified' : 'verified', evidence: [
         { title: 'Reported hours', source: 'Fixture City', snippet: 'East gate hours: 9 a.m. to 6 p.m.', entailment_label: 'neutral', url: 'https://example.test/hours' },
+        { title: 'Unsupported URL fixture', source: '<img src=x onerror=window.__citationInjected=1>', snippet: 'A reported excerpt without a navigable citation.', entailment_label: 'entailment', url: 'https:example.test' },
+        { title: 'Missing URL fixture', source: 'Named archive only', snippet: 'The verifier supplied this text but no URL.', entailment_label: 'neutral' },
       ] }] },
       agent_outcomes: { verifier: { executed: true, status: 'completed' }, corrector: { executed: false, status: 'not_required' } },
     }));
@@ -80,7 +82,30 @@ const standalone = path.join(next, 'standalone');
     await page.getByText('Not required', { exact: false }).waitFor();
     await page.getByRole('button', { name: /Evidence trace/ }).click();
     await page.getByRole('button', { name: 'Inspect passage: Reported hours' }).click();
-    await page.getByRole('dialog').getByText('Neutral passage', { exact: true }).first().waitFor();
+    const linkedDrawer = page.getByRole('dialog');
+    await linkedDrawer.getByText('Neutral passage', { exact: true }).first().waitFor();
+    const link = linkedDrawer.getByRole('link', { name: 'Open reported URL on example.test (opens in new tab)' });
+    assert.equal(await link.getAttribute('href'), 'https://example.test/hours');
+    assert.equal(await link.getAttribute('target'), '_blank');
+    assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+    await linkedDrawer.getByText('Fixture City', { exact: true }).waitFor();
+    await linkedDrawer.getByText('https://example.test/hours', { exact: true }).waitFor();
+    await linkedDrawer.getByText('An available link is not a guarantee of authenticity or destination safety.', { exact: false }).waitFor();
+    // Inspect the evidence disclosure without following any external link.
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Inspect passage: Unsupported URL fixture' }).click();
+    const rejectedDrawer = page.getByRole('dialog');
+    await rejectedDrawer.getByText('Unsupported or malformed URL; navigation disabled.', { exact: true }).waitFor();
+    await rejectedDrawer.getByText('<img src=x onerror=window.__citationInjected=1>', { exact: true }).waitFor();
+    assert.equal(await rejectedDrawer.getByRole('link').count(), 0);
+    assert.equal(await rejectedDrawer.locator('img,script,[onerror]').count(), 0);
+    assert.equal(await page.evaluate(() => window.__citationInjected), undefined);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Inspect passage: Missing URL fixture' }).click();
+    const missingDrawer = page.getByRole('dialog');
+    await missingDrawer.getByText('No URL was reported.', { exact: true }).waitFor();
+    await missingDrawer.getByText('Named archive only', { exact: true }).waitFor();
+    assert.equal(await missingDrawer.getByRole('link').count(), 0);
     await page.keyboard.press('Escape');
     await page.getByLabel('Verification input').fill('Review fixture');
     await page.getByRole('button', { name: 'Submit claim for verification' }).click();
@@ -103,7 +128,7 @@ const standalone = path.join(next, 'standalone');
     await page.waitForFunction(() => document.querySelectorAll('article[aria-label="Verification result"]').length === 3);
     assert.deepEqual(requests, ['Release fixture', 'Review fixture', 'Offline failure fixture', 'Oversized display fixture', 'Release fixture'].map(q => [q, 'normal']));
     assert.deepEqual(errors, []);
-    console.log('PASS: Desktop Chromium /chat: released answer, neutral evidence drawer, skipped stage, review hides draft, 503 shows no invented result, oversized response withheld and next request succeeds.');
+    console.log('PASS: Desktop Chromium /chat: released answer, citation disclosure and disabled malformed/missing links, skipped stage, review hides draft, 503 shows no invented result, oversized response withheld and next request succeeds.');
     // Five previous calls include failed and over-budget responses. One more
     // reaches the chat limit; a delayed response locks navigation/admission.
     await page.getByLabel('Verification input').fill('Delayed fixture');
@@ -155,6 +180,11 @@ const standalone = path.join(next, 'standalone');
     await phone.getByRole('button', { name: 'Inspect passage: Reported hours' }).click();
     const mobileDrawer = await phone.getByRole('dialog').boundingBox();
     assert.ok(mobileDrawer.width <= 390);
+    assert.equal(await phone.getByRole('dialog').getByRole('link', { name: 'Open reported URL on example.test (opens in new tab)' }).getAttribute('href'), 'https://example.test/hours');
+    await phone.keyboard.press('Escape');
+    await phone.getByRole('button', { name: 'Inspect passage: Unsupported URL fixture' }).click();
+    await phone.getByRole('dialog').getByText('Unsupported or malformed URL; navigation disabled.', { exact: true }).waitFor();
+    assert.equal(await phone.getByRole('dialog').getByRole('link').count(), 0);
     await phone.keyboard.press('Escape');
     await phone.getByLabel('Verification input').fill('Oversized display fixture');
     await phone.getByRole('button', { name: 'Submit claim for verification' }).click();

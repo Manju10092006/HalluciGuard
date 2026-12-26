@@ -55,6 +55,16 @@ explicit not-required stage are different states. The UI does not infer
 progress percentages from elapsed time, or infer independent sources from a
 passage count.
 
+Citation navigation is opt-in. A source name supplied by the verifier is
+reported as such, not treated as a URL or confirmed host. Only explicit
+absolute HTTP(S) citation URLs with an unambiguous authority and no embedded
+credentials are eligible for a link; unsafe schemes, parser-repaired forms,
+and malformed or absent URLs remain inspectable as reported passage text
+without navigation. The drawer shows the normalized destination and opens it
+in a separate tab with opener/referrer protection. This is a syntactic check,
+not a fetch, authenticity check, safety endorsement, or validation of the
+reported passage; user-selected destinations may redirect.
+
 ## Offline contract checks
 
 ```sh

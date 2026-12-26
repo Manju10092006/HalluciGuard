@@ -16,6 +16,27 @@ const url = (value) => {
     return null;
   }
 };
+
+// Citation URLs come from an untrusted verifier response. Require an explicit
+// absolute HTTP(S) authority and reject ambiguous syntax rather than relying
+// on the URL parser's repair rules (e.g. https:host, embedded tabs, backslashes).
+// This is syntactic eligibility for user navigation, not source validation.
+export function evidenceCitation(value) {
+  if (value == null || (typeof value === "string" && !value.trim())) {
+    return { status: "not_reported", parsed: null };
+  }
+  if (typeof value !== "string") return { status: "unsupported", parsed: null };
+  const candidate = value.trim();
+  const authority = /^https?:\/\/([^/?#]+)/i.exec(candidate)?.[1];
+  if (!authority || /[\s\u0000-\u001f\u007f\\]/u.test(candidate) || /[@%]/.test(authority)) {
+    return { status: "unsupported", parsed: null };
+  }
+  const parsed = url(candidate);
+  return parsed
+    ? { status: "reported_http_url", parsed }
+    : { status: "unsupported", parsed: null };
+}
+
 const humanize = (value) => text(value).replaceAll("_", " ");
 const JUDGE_PRESENTATIONS = {
   accepted: { status: "SUPPORTED", title: "Answer released", tone: "supported" },
@@ -113,7 +134,7 @@ export function mapChatVerification(response) {
     for (const [passageIndex, passage] of array(report.evidence).entries()) {
       const excerpt = text(passage?.snippet);
       if (!excerpt) continue;
-      const citation = url(passage.url);
+      const citation = evidenceCitation(passage.url);
       const label = key(passage.entailment_label);
       const relationshipTone = label === "entailment" ? "supported"
         : label === "contradiction" ? "contradicted" : "neutral";
@@ -123,8 +144,10 @@ export function mapChatVerification(response) {
       sources.push({
         id: `${claimNumber}-${passageIndex}`,
         title: text(passage.title) || "Evidence passage",
-        domain: citation?.hostname || text(passage.source) || "Source not reported",
-        url: citation?.href || "",
+        domain: citation.parsed?.hostname || "",
+        url: citation.parsed?.href || "",
+        citationStatus: citation.status,
+        reportedSource: text(passage.source),
         excerpt, relationshipTone, relationship, claimNumber,
       });
       evidenceExcerpt ||= excerpt;

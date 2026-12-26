@@ -77,11 +77,14 @@ export function EvidenceTrace({ summary, sources, onOpenSource }) {
                   <div className="trail-card-header">
                     <div className="source-identity">
                       <Globe size={13} className="domain-icon" />
-                      <span className="source-domain">{src.domain}</span>
+                      <span className="source-domain">{src.domain || 'URL unavailable'}</span>
                     </div>
                     {getRelationshipBadge(src.relationship, src.relationshipTone)}
                   </div>
 
+                  {!src.url && src.reportedSource && (
+                    <p className="source-reported-name">Reported source: <bdi>{src.reportedSource}</bdi></p>
+                  )}
                   <h4 className="source-title">{src.title}</h4>
                   {src.claimNumber && <span className="source-claim-ref">Claim {src.claimNumber}</span>}
                   <p className="source-excerpt">“{src.excerpt}”</p>
@@ -232,6 +235,7 @@ export function EvidenceTrace({ summary, sources, onOpenSource }) {
         }
 
         .source-identity {
+          min-width: 0;
           display: flex;
           align-items: center;
           gap: 5px;
@@ -241,7 +245,16 @@ export function EvidenceTrace({ summary, sources, onOpenSource }) {
           color: var(--text-muted);
         }
 
+        .source-reported-name {
+          font-size: 12px;
+          color: var(--text-secondary);
+          overflow-wrap: anywhere;
+          margin: 2px 0 5px;
+        }
+
         .source-domain {
+          min-width: 0;
+          overflow-wrap: anywhere;
           font-size: 12px;
           font-weight: 600;
           color: var(--text-secondary);

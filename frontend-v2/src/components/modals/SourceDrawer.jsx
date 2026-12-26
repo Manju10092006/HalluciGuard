@@ -7,6 +7,7 @@ import {
   SheetTitle,
   SheetDescription,
 } from '@/components/ui/sheet'
+import { evidenceCitation } from '../../lib/verify-chat.mjs'
 
 /**
  * Evidence slide-over — shadcn Sheet pattern (Radix Dialog primitive,
@@ -14,6 +15,11 @@ import {
  * (excerpt + verdict + lineage), footer (actions). MIT (shadcn).
  */
 export function SourceDrawer({ source, isOpen, onClose }) {
+  // Re-check the link at the actual navigation surface; map metadata is not
+  // a trust decision, and a malformed/unreported source has no link.
+  const target = source?.citationStatus === 'reported_http_url'
+    ? evidenceCitation(source.url).parsed
+    : null
   return (
     <Sheet
       open={!!isOpen}
@@ -40,13 +46,13 @@ export function SourceDrawer({ source, isOpen, onClose }) {
               </div>
             </SheetHeader>
 
-            <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-5">
+            <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-5" style={{ overflowWrap: 'anywhere' }}>
               {/* Source domain & relationship */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
                   <Globe size={14} className="text-hg-muted" />
                   <span className="text-[12.5px] font-semibold text-hg-text2">
-                    {source.domain}
+                    {target ? target.hostname : 'URL unavailable'}
                   </span>
                 </div>
                 <span className={`relationship-badge tone-${source.relationshipTone}`}>
@@ -82,23 +88,40 @@ export function SourceDrawer({ source, isOpen, onClose }) {
                       {source.relationship || 'Not reported'}
                     </dd>
                   </div>
+                  {source.reportedSource && <div className="flex flex-col gap-1 text-[12.5px]">
+                    <dt className="text-hg-text2">Source name reported by verifier</dt>
+                    <dd className="font-semibold text-hg-text"><bdi>{source.reportedSource}</bdi></dd>
+                  </div>}
+                  <div className="flex flex-col gap-1 text-[12.5px]">
+                    <dt className="text-hg-text2">Citation destination (normalized from reported URL)</dt>
+                    <dd className="text-hg-text">
+                      {target ? <bdi>{target.href}</bdi> : source.citationStatus === 'not_reported'
+                        ? 'No URL was reported.'
+                        : 'Unsupported or malformed URL; navigation disabled.'}
+                    </dd>
+                  </div>
                   {source.claimNumber && <div className="flex justify-between text-[12.5px]">
                     <dt className="text-hg-text2">Claim</dt>
                     <dd className="font-semibold text-hg-text">{source.claimNumber}</dd>
                   </div>}
                 </dl>
+                <p className="mt-2 text-[12px] text-hg-muted">
+                  This workspace does not independently check the reported source URL or passage.
+                  An available link is not a guarantee of authenticity or destination safety.
+                </p>
               </div>
             </div>
 
             <div className="flex justify-end border-t border-hg-line px-5 py-4">
-              {source.url ? (
+              {target ? (
                 <a
-                  href={source.url}
+                  href={target.href}
                   target="_blank"
                   rel="noopener noreferrer"
+                  aria-label={`Open reported URL on ${target.hostname} (opens in new tab)`}
                   className="inline-flex items-center gap-1.5 rounded-full bg-hg-accent px-4 py-2 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
                 >
-                  <span>Visit External Source</span>
+                  <span>Visit reported URL</span>
                   <ExternalLink size={14} />
                 </a>
               ) : (

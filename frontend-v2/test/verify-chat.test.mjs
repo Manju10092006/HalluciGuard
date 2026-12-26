@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { test } from "node:test";
-import { mapChatVerification, verifyChatQuery, VERIFY_DISPLAY_LIMITS, VerificationDisplayLimitError } from "../src/lib/verify-chat.mjs";
+import { mapChatVerification, verifyChatQuery, VERIFY_DISPLAY_LIMITS, VerificationDisplayLimitError, evidenceCitation } from "../src/lib/verify-chat.mjs";
 
 const accepted = {
   terminal_status: "accepted",
@@ -254,4 +254,57 @@ test("a small HTTP JSON body can still exceed the structural budget; no partial 
     backendUrl: "http://127.0.0.1",
     fetchImpl: async () => new Response(body, { headers: { "Content-Type": "application/json" } }),
   }), VerificationDisplayLimitError);
+});
+
+test("citation navigation rejects unsafe and ambiguous URL syntax without altering backend configuration rules", () => {
+  for (const value of [
+    "javascript:alert(1)", "data:text/html,fixture", "file:///fixture",
+    "blob:https://example.test/id", "//example.test/path", "https:example.test",
+    "https:///example.test", "https://user:password@example.test/path",
+    "https://example.test@other.test", "https://%65xample.test", "https://exa\tmple.test/path",
+    "https://example.test\\@other.test", "https://example.test/white space", 42, {},
+  ]) {
+    const nav = evidenceCitation(value);
+    assert.equal(nav.status, "unsupported", String(value));
+    assert.equal(nav.parsed, null);
+  }
+  for (const value of [undefined, null, "", "   "]) {
+    assert.deepEqual(evidenceCitation(value), { status: "not_reported", parsed: null });
+  }
+  const nav = evidenceCitation(" HTTPS://Example.TEST:443/a%20b?q=x#fragment ");
+  assert.equal(nav.status, "reported_http_url");
+  assert.equal(nav.parsed.hostname, "example.test");
+  assert.equal(nav.parsed.href, "https://example.test/a%20b?q=x#fragment");
+  assert.equal(evidenceCitation("http://example.test:8080/source").parsed.href, "http://example.test:8080/source");
+});
+
+test("citation metadata preserves reported evidence and relationship without inventing a host or link", () => {
+  const result = mapChatVerification({
+    ...accepted,
+    verifier: { claim_evidence: [{
+      claim_text: "Fixture claim",
+      verdict: "verified",
+      evidence: [
+        { snippet: "<script>fixture text</script>", source: "Reported archive", title: "Reported article", url: "https:example.test", entailment_label: "entailment" },
+        { snippet: "No cited URL", source: "example.test", entailment_label: "neutral" },
+        { snippet: "Reported linked evidence", source: "Different reported publisher", url: "https://example.test/path", entailment_label: "contradiction" },
+      ],
+    }] },
+  });
+  assert.equal(result.text, accepted.final_response);
+  const [malformed, missing, linked] = result.sources;
+  assert.deepEqual(
+    result.sources.map(({ citationStatus, domain, url, reportedSource }) => ({ citationStatus, domain, url, reportedSource })),
+    [
+      { citationStatus: "unsupported", domain: "", url: "", reportedSource: "Reported archive" },
+      { citationStatus: "not_reported", domain: "", url: "", reportedSource: "example.test" },
+      { citationStatus: "reported_http_url", domain: "example.test", url: "https://example.test/path", reportedSource: "Different reported publisher" },
+    ],
+  );
+  assert.equal(malformed.excerpt, "<script>fixture text</script>");
+  assert.equal(malformed.title, "Reported article");
+  assert.equal(malformed.relationship, "Supports claim");
+  assert.equal(missing.relationship, "Neutral passage");
+  assert.equal(linked.relationship, "Contradicts claim");
+  assert.deepEqual(result.evidenceSummary, { totalSources: 3, supportingCount: 1, contradictingCount: 1, contextCount: 1 });
 });
