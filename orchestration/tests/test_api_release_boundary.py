@@ -17,7 +17,7 @@ API_SOURCE = (Path(__file__).resolve().parents[1] / "api.py").read_text(encoding
 RELEASE_SOURCE = (Path(__file__).resolve().parents[1] / "release_boundary.py").read_text(encoding="utf-8")
 
 
-def _fixture_api():
+def _fixture_api(cors_origins="http://127.0.0.1:8765", cors_regex=""):
     """Load the exact route module bound only to synthetic dependencies."""
     namespace = "_halluciguard_release_boundary_fixture"
 
@@ -61,7 +61,7 @@ def _fixture_api():
         "dotenv": dotenv,
     }
     originals = {key: sys.modules.get(key) for key in modules}
-    with patch.dict(os.environ, {"CORS_ORIGINS": "http://127.0.0.1:8765", "CORS_ORIGIN_REGEX": ""}, clear=True):
+    with patch.dict(os.environ, {"CORS_ORIGINS": cors_origins, "CORS_ORIGIN_REGEX": cors_regex}, clear=True):
         try:
             sys.modules.update(modules)
             exec(compile(API_SOURCE, "orchestration/api.py", "exec"), api.__dict__)
@@ -217,6 +217,75 @@ class VerifyReleaseBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body["verification_status"], "verified_and_accepted")
         self.assertNotIn("release_blocked_reason", body)
 
+
+
+class VerifyOriginAdmissionTests(unittest.IsolatedAsyncioTestCase):
+    async def _request(self, route, origin_headers, *, regex="", method="POST"):
+        api = _fixture_api(cors_regex=regex)
+        calls = []
+
+        async def fake_graph(**kwargs):
+            calls.append(kwargs)
+            return {**fixture, "final_response": "Synthetic explicit final"}
+
+        api.run_verification = fake_graph
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=api.app), base_url="http://127.0.0.1:8000",
+        ) as client:
+            response = await client.request(method, route, headers=origin_headers,
+                json={"user_query": "Synthetic query"} if method == "POST" else None)
+        return response, calls
+
+    async def test_disallowed_supplied_origin_post_never_executes_graph(self):
+        # CORS middleware alone can omit response headers while still executing
+        # a directly sent POST; the server admission dependency must reject it.
+        for route in ("/verify", "/api/v1/verify"):
+            for origin in ("https://untrusted.example.test", "null", "", "https://untrusted.example.test/path",
+                           "http://127.0.0.1:8765.evil.test", "http://127.0.0.1:8765, http://127.0.0.1:8000",
+                           "http://127.0.0.1:8765?", "http://127.0.0.1:8765/"):
+                with self.subTest(route=route, origin=origin):
+                    response, calls = await self._request(route, [("Origin", origin)])
+                    self.assertEqual(response.status_code, 403)
+                    self.assertEqual(response.json(), {"detail": "Verification origin is not allowed"})
+                    self.assertEqual(calls, [])
+            response, calls = await self._request(route, [
+                ("Origin", "http://127.0.0.1:8765"), ("Origin", "https://untrusted.example.test")])
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(calls, [])
+            response, calls = await self._request(route, [
+                ("Host", "untrusted.example.test"), ("X-Forwarded-Host", "untrusted.example.test"),
+                ("Origin", "http://untrusted.example.test")])
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(calls, [])
+
+    async def test_allowed_origin_same_origin_and_originless_clients_preserved(self):
+        regex = r"https://preview-[0-9]+\.example\.test"
+        for route in ("/verify", "/api/v1/verify"):
+            for headers, expected_acao in (
+                ([], None),
+                ([("Origin", "http://127.0.0.1:8000")], None),
+                ([("Origin", "http://127.0.0.1:8765")], "http://127.0.0.1:8765"),
+                ([("Origin", "https://preview-42.example.test")], "https://preview-42.example.test"),
+            ):
+                with self.subTest(route=route, headers=headers):
+                    response, calls = await self._request(route, headers, regex=regex)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.json()["final_response"], "Synthetic explicit final")
+                    self.assertEqual(response.headers.get("access-control-allow-origin"), expected_acao)
+                    self.assertEqual(len(calls), 1)
+            response, calls = await self._request(route, [("Origin", "https://preview-42.example.test.attacker.test")], regex=regex)
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(calls, [])
+
+    async def test_cors_preflight_keeps_existing_allow_and_deny_behavior(self):
+        for route in ("/verify", "/api/v1/verify"):
+            for origin, expected in (("http://127.0.0.1:8765", 200), ("https://untrusted.example.test", 400)):
+                response, calls = await self._request(route, [
+                    ("Origin", origin), ("Access-Control-Request-Method", "POST"),
+                    ("Access-Control-Request-Headers", "content-type")], method="OPTIONS")
+                self.assertEqual(response.status_code, expected)
+                self.assertEqual(response.headers.get("access-control-allow-origin"), origin if expected == 200 else None)
+                self.assertEqual(calls, [])
 
 if __name__ == "__main__":
     unittest.main()

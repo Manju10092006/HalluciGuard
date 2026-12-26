@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+from urllib.parse import urlsplit
 from typing import Any, Dict, List, Literal, Optional
 
 from dotenv import load_dotenv
@@ -9,7 +11,7 @@ from dotenv import load_dotenv
 # Ensure local .env is loaded in development and production
 load_dotenv()
 
-from fastapi import FastAPI, Header, HTTPException, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr, Field
 
@@ -84,12 +86,61 @@ def _cors_origins() -> List[str]:
     return [origin.strip() for origin in configured.split(",") if origin.strip() and "*" not in origin]
 
 
-# Same-origin deployment uses the Next.js proxy. These exact origins support local
-# development and explicitly configured separate frontend deployments.
+# Capture the same configured origin policy for CORS and verification admission.
+# CORS headers alone govern browser visibility, not whether the graph executes.
+_VERIFICATION_ORIGINS = _cors_origins()
+_VERIFICATION_ORIGIN_REGEX = os.environ.get("CORS_ORIGIN_REGEX") or None
+
+
+def _require_verification_origin(request: Request) -> None:
+    """Reject supplied cross-origin requests before an expensive verification.
+
+    Non-browser callers may omit Origin. This is a browser-origin admission
+    check, not identity or authentication; a non-browser caller can forge it.
+    """
+    values = request.headers.getlist("origin")
+    if not values:
+        return
+    if len(values) != 1:
+        raise HTTPException(status_code=403, detail="Verification origin is not allowed")
+    origin = values[0]
+    try:
+        parsed = urlsplit(origin)
+        valid = (
+            parsed.scheme in {"http", "https"} and bool(parsed.hostname)
+            and parsed.username is None and parsed.password is None
+            and not (parsed.path or parsed.query or parsed.fragment)
+            and origin == f"{parsed.scheme}://{parsed.netloc}"
+            and not any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in origin)
+            and not any(char in origin for char in ("\\", ",", "@"))
+        )
+        parsed.port  # reject malformed port syntax
+    except ValueError:
+        valid = False
+    # Use the ASGI server address, not a caller-supplied Host or forwarded
+    # host header. Behind a reverse proxy or on an alias, explicitly list
+    # the public backend origin if same-origin browser requests are needed.
+    server = request.scope.get("server")
+    own_origin = None
+    scheme = request.scope.get("scheme")
+    if server and scheme in {"http", "https"}:
+        host, port = server
+        host = f"[{host}]" if ":" in host and not host.startswith("[") else host
+        default_port = 443 if scheme == "https" else 80
+        own_origin = f"{scheme}://{host}" + (f":{port}" if port not in (None, default_port) else "")
+    if valid and (
+        origin == own_origin
+        or origin in _VERIFICATION_ORIGINS
+        or (_VERIFICATION_ORIGIN_REGEX and re.fullmatch(_VERIFICATION_ORIGIN_REGEX, origin))
+    ):
+        return
+    raise HTTPException(status_code=403, detail="Verification origin is not allowed")
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_cors_origins(),
-    allow_origin_regex=os.environ.get("CORS_ORIGIN_REGEX") or None,
+    allow_origins=_VERIFICATION_ORIGINS,
+    allow_origin_regex=_VERIFICATION_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
@@ -483,7 +534,7 @@ async def _execute_verification(
         ) from exc
 
 
-@app.post("/verify")
+@app.post("/verify", dependencies=[Depends(_require_verification_origin)])
 async def verify(
     request: VerificationRequest,
     authorization: Optional[str] = Header(None),
@@ -492,7 +543,7 @@ async def verify(
     return await _execute_verification(request, authorization=authorization)
 
 
-@app.post("/api/v1/verify")
+@app.post("/api/v1/verify", dependencies=[Depends(_require_verification_origin)])
 async def verify_v1(
     request: VerificationRequest,
     authorization: Optional[str] = Header(None),
