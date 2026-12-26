@@ -12,11 +12,22 @@ units, at most 262,144 in aggregate: answer 32,768; each claim and excerpt
 8,192; title 1,024; source 512; URL and stage reason 4,096; enum/status labels
 128. No oversized answer, claim or evidence list is cut to fit; the workspace
 shows a no-result notice and allows a narrower query. These are conservative
-client-side review limits, not measured capacity, server-side quotas, or a
-bound on aggregate history across many runs.
+client-side review limits, not measured capacity or server-side quotas.
 Account actions, file ingestion and flow creation are not
 wired on this route. Conversation recents are in memory for the current page;
-individual requests do not send prior turns or account tokens.
+individual requests do not send prior turns or account tokens. Page-only history
+admits at most six conversations, six submitted attempts in one conversation,
+and eighteen attempts total. Failed or over-budget verifier requests count and
+keep their submitted query with a no-result status. New submissions at a
+limit are refused before contacting the service and keep the composer draft;
+nothing is automatically evicted. Start another chat if only its own limit
+was reached, or explicitly remove a selected chat using the confirmation
+control to free page capacity. Removing a chat is irreversible within this
+page; it does not affect server data. Refreshing the page still loses all
+guest history. A synchronous per-page request gate admits only one request;
+it cannot establish server concurrency or cancel backend work after HTTP
+abort. The numbers cap retained records and per-chat result rows, not a
+measured memory/DOM or production throughput guarantee.
 
 ## Local use
 
@@ -47,7 +58,7 @@ passage count.
 ## Offline contract checks
 
 ```sh
-node --test test/verify-chat.test.mjs
+node --test test/verify-chat.test.mjs test/page-history.test.mjs
 ```
 
 The check includes a loopback HTTP fixture and does not use a live

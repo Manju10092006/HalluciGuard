@@ -45,11 +45,12 @@ export function VerificationComposer({
   const handleSubmit = () => {
     const trimmed = text.trim()
     if (!trimmed || disabled) return
-    onSendMessage({
+    const admitted = onSendMessage({
       text: trimmed,
       deepVerify,
       evidenceAttachment: attachedEvidence,
     })
+    if (admitted === false) return
     setText('')
     setAttachedEvidence(null)
     if (textareaRef.current) {

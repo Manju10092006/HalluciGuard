@@ -28,6 +28,7 @@ const standalone = path.join(next, 'standalone');
     for await (const part of req) body += part;
     const received = JSON.parse(body);
     requests.push([received.user_query, received.generation_mode]);
+    if (received.user_query === 'Delayed fixture') await new Promise(resolve => setTimeout(resolve, 1200));
     if (received.user_query === 'Offline failure fixture') { res.writeHead(503).end(); return }
     if (received.user_query === 'Oversized display fixture') {
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
@@ -103,6 +104,44 @@ const standalone = path.join(next, 'standalone');
     assert.deepEqual(requests, ['Release fixture', 'Review fixture', 'Offline failure fixture', 'Oversized display fixture', 'Release fixture'].map(q => [q, 'normal']));
     assert.deepEqual(errors, []);
     console.log('PASS: Desktop Chromium /chat: released answer, neutral evidence drawer, skipped stage, review hides draft, 503 shows no invented result, oversized response withheld and next request succeeds.');
+    // Five previous calls include failed and over-budget responses. One more
+    // reaches the chat limit; a delayed response locks navigation/admission.
+    await page.getByLabel('Verification input').fill('Delayed fixture');
+    await page.getByRole('button', { name: 'Submit claim for verification' }).click();
+    await page.getByRole('button', { name: 'Remove this chat' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Remove this chat' }).isDisabled(), true);
+    assert.equal(await page.getByLabel('Verification input').isDisabled(), true);
+    await page.getByTitle('Start new chat / verification').click();
+    await page.waitForFunction(() => document.querySelectorAll('article[aria-label="Verification result"]').length === 4);
+    await page.getByLabel('Verification input').fill('Blocked seventh fixture');
+    await page.getByRole('button', { name: 'Submit claim for verification' }).click();
+    await page.getByRole('status').getByText('No query was sent.', { exact: false }).waitFor();
+    assert.equal(await page.getByLabel('Verification input').inputValue(), 'Blocked seventh fixture');
+    assert.equal(requests.length, 6);
+    assert.equal(await page.getByRole('article', { name: 'Verification result' }).count(), 4);
+
+    // Explicit navigation retains the completed and failed cases of the old chat.
+    await page.getByTitle('Start new chat / verification').click();
+    await page.getByLabel('Verification input').fill('Second conversation fixture');
+    await page.getByRole('button', { name: 'Send query' }).click();
+    await page.getByText('Fixture: the east gate closes at six.', { exact: true }).waitFor();
+    await page.getByRole('complementary', { name: 'Application sidebar' }).getByRole('button', { name: 'Expand sidebar', exact: true }).click();
+    await page.locator('.recent-session-item').filter({ hasText: /^Release fixture$/ }).click();
+    assert.equal(await page.getByRole('article', { name: 'Verification result' }).count(), 4);
+    assert.equal(await page.getByText('Offline failure fixture', { exact: true }).count(), 1);
+    assert.equal(await page.getByText('6/6 attempts in this chat', { exact: false }).count(), 1);
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.getByRole('button', { name: 'Remove this chat' }).click();
+    assert.equal(await page.getByRole('article', { name: 'Verification result' }).count(), 4);
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: 'Remove this chat' }).click();
+    await page.getByRole('status').getByText('Chat removed from this page’s history.', { exact: false }).waitFor();
+    assert.equal(await page.locator('.recent-session-item').filter({ hasText: /^Release fixture$/ }).count(), 0);
+    await page.locator('.recent-session-item').filter({ hasText: /^Second conversation fixture$/ }).click();
+    assert.equal(await page.getByRole('article', { name: 'Verification result' }).count(), 1);
+    assert.equal(requests.length, 7);
+    assert.deepEqual(errors, []);
+    console.log('PASS: Guest history limit, draft retention, in-flight guard, explicit removal and unrelated chat preservation.');
     const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
     await mobile.route('**/*', route => /^(http:\/\/127\.0\.0\.1:(18765|18766))(\/|$)/.test(route.request().url()) ? route.continue() : route.abort());
     const phone = await mobile.newPage();

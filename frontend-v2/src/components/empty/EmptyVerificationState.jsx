@@ -15,10 +15,10 @@ export function EmptyVerificationState({
 
   const handleSend = () => {
     if (!inputText.trim() || disabled) return
-    onSendMessage({
+    const admitted = onSendMessage({
       text: inputText.trim(),
     })
-    setInputText('')
+    if (admitted !== false) setInputText('')
   }
 
   const handleKeyDown = (e) => {
