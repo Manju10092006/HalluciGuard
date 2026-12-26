@@ -17,7 +17,8 @@ description of the working system), **detailed agent guides**, and **reports**
 - [Training and experiments](experiments.md)
 - [Research and model provenance](research.md)
 - [Deployment](DEPLOYMENT.md)
-- [Operations runbook](runbook.md)
+- [Incident response and recovery](incident-response.md)
+- [Verifier development runbook](runbook.md)
 - [Decision log](decision-log.md)
 
 ## Detailed agent guides
@@ -35,8 +36,7 @@ Per-agent input/output contracts and behavior live in [`docs/agents/`](agents/):
 ## Reports (historical & provenance)
 
 Versioned baseline audits, change logs, validation runs, and engineering
-reports live under [`docs/reports/`](reports/). See the
-[reports index](reports/README.md).
+reports live under [`docs/reports/`](reports/). Historical files are listed in that directory.
 
 > Dates and scope matter: a historical document can describe earlier models,
 > verdict names, or pipeline stages and must **not** override the current
