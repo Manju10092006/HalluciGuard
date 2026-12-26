@@ -14,9 +14,10 @@ import uvicorn
 from starlette.responses import JSONResponse
 
 PINNED = {
-    "orchestration/api.py": "87e362dec33c2e71839fda89142ae1ccdb029386",
+    "orchestration/api.py": "9cff60a2036274102f6b223131b0d5f2c9e27dc8",
     "orchestration/release_boundary.py": "78fa6ef98aef802caba3d03de58f8e02b850a681",
-    "orchestration/tests/test_api_release_boundary.py": "b56daa80a4e531a6f120f7fc2dc678cf155731d5",
+    "orchestration/request_budget.py": "ef8a869a4602b005723b7434c388610872100c17",
+    "orchestration/tests/test_api_release_boundary.py": "d58d2f86f5a3d2f1fea011f7f5a873c02d6bc512",
 }
 
 def git_blob(path):
