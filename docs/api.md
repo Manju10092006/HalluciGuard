@@ -28,6 +28,36 @@ Minimal query-only request:
 
 The response includes generation metadata, claim analysis, Detector, Verifier, Judge, optional correction/reverification, Memory, terminal status, trace and structured errors.
 
+### Released answer boundary
+
+`final_response` is a released-answer string only when the pipeline supplies a
+nonempty explicit final string, terminal status `accepted`, verification
+status `verified_and_accepted`, and an explicit Judge decision `ACCEPT`
+with no conflicting canonical or legacy Judge record. It is never filled
+from `draft_response` or `llm_response`.
+
+Otherwise `final_response` is JSON null. An explicit, non-released pipeline
+final string is preserved separately as `diagnostic_response` (string or
+null); the existing draft field, claim evidence, Judge and trace remain
+diagnostic and must not be displayed as a released answer. An inconsistent
+acceptance assertion is returned as `human_review` /
+`human_review_required` with `release_blocked_reason` equal to
+`missing_final_response` or `acceptance_markers_inconsistent`. That means
+release is withheld pending review, not that a human has actually reviewed
+the case. Explicit rejection/fallback/review results retain their reported
+status. Both verification routes use the same boundary.
+
+Synthetic HTTP contract validation (no model, provider, authentication store,
+network, or startup):
+
+```sh
+python -m unittest discover -s orchestration/tests -p test_api_release_boundary.py
+```
+
+This wire-level gate does not independently establish factual accuracy,
+model execution, or the safety of a separate direct graph client; those
+remain separate release checks.
+
 ## Development APIs
 
 ### Detector
