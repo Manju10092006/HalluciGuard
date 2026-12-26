@@ -100,6 +100,54 @@ export function mapChatVerification(response) {
   };
 }
 
+// Decoded-byte ceiling (not Content-Length alone, which may describe compressed data).
+// The verifier sends potentially numerous claim/evidence records; bound the browser's
+// memory exposure without silently truncating a report or releasing partial output.
+const MAX_VERIFY_RESPONSE_BYTES = 8 * 1024 * 1024;
+
+async function discardBody(response) {
+  // Never replace the intended error with cancellation or transport failure.
+  try { await response.body?.cancel(); } catch {}
+}
+
+async function readVerificationJSON(response) {
+  const mediaType = (response.headers.get("content-type") || "").split(";", 1)[0].trim().toLowerCase();
+  if (mediaType !== "application/json" && !/^application\/[\w.+-]+\+json$/.test(mediaType)) {
+    await discardBody(response);
+    throw new Error("Verification service returned a non-JSON response");
+  }
+  const lengthHeader = response.headers.get("content-length");
+  if (lengthHeader && /^\d+$/.test(lengthHeader) && Number(lengthHeader) > MAX_VERIFY_RESPONSE_BYTES) {
+    await discardBody(response);
+    throw new Error("Verification response exceeds the size limit");
+  }
+  if (!response.body) throw new Error("Verification service returned an empty response");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let received = 0;
+  let data = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > MAX_VERIFY_RESPONSE_BYTES) throw new Error("Verification response exceeds the size limit");
+      data += decoder.decode(value, { stream: true });
+    }
+    data += decoder.decode();
+    return JSON.parse(data);
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof TypeError) {
+      throw new Error("Verification service returned invalid JSON or unreadable data");
+    }
+    throw error;
+  } finally {
+    try { await reader.cancel(); } catch {}
+    reader.releaseLock();
+  }
+}
+
 export async function verifyChatQuery(query, { backendUrl, fetchImpl = fetch, signal } = {}) {
   if (!text(query) || text(query).length > 20000) throw new Error("Invalid query length");
   const base = url(text(backendUrl));
@@ -113,6 +161,9 @@ export async function verifyChatQuery(query, { backendUrl, fetchImpl = fetch, si
     redirect: "error",
     signal,
   });
-  if (!response.ok) throw new Error(`Verification service HTTP ${response.status}`);
-  return mapChatVerification(await response.json());
+  if (!response.ok) {
+    await discardBody(response);
+    throw new Error(`Verification service HTTP ${response.status}`);
+  }
+  return mapChatVerification(await readVerificationJSON(response));
 }

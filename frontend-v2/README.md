@@ -2,7 +2,11 @@
 
 The Next.js `/chat` workspace sends guest text queries to the canonical
 HalluciGuard `POST /verify` API. It never substitutes a simulated verdict or
-evidence on failure. Account actions, file ingestion and flow creation are not
+evidence on failure. The client accepts JSON responses only, with an 8 MiB
+ceiling on decoded response bytes. An oversized, malformed or unreadable
+response is discarded in full rather than partially displayed or treated as a
+release. This is a client-side guard, not a server-side request/output quota.
+Account actions, file ingestion and flow creation are not
 wired on this route. Conversation recents are in memory for the current page;
 individual requests do not send prior turns or account tokens.
 
@@ -40,7 +44,12 @@ node --test test/verify-chat.test.mjs
 
 The check includes a loopback HTTP fixture and does not use a live
 verification provider. It verifies response mapping, transport errors,
-withheld answers, missing trace data, and source URL filtering.
+withheld answers, missing trace data, source URL filtering, split UTF-8
+characters, malformed media/JSON, the inclusive decoded-byte boundary, stream
+cancellation, and compressed HTTP output. The limit is a conservative review
+candidate; measure actual legitimate report sizes with authorized staging data
+before rollout. It does not cancel server-side inference or bound rendered
+DOM cost for every valid JSON object.
 
 ## Optional browser smoke test
 
