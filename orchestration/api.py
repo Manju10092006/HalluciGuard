@@ -25,6 +25,7 @@ from .auth import (
     save_user_history,
 )
 from .graph import run_verification
+from .release_boundary import release_view
 from .runtime_validation import validate_orchestration_startup
 
 logger = logging.getLogger(__name__)
@@ -379,29 +380,6 @@ def _final_verifier_view(result: Dict[str, Any]) -> Dict[str, Any]:
     return legacy
 
 
-def _wire_status_key(value: Any) -> str:
-    """Canonical string/str-enum status, never a malformed object."""
-    return value.strip().lower() if isinstance(value, str) else ""
-
-
-def _wire_judge_accepts(result: Dict[str, Any]) -> bool:
-    """Require an explicit ACCEPT from the reported Judge, with no conflict.
-
-    Legacy-only Judge records are supported, but an existing malformed or
-    conflicting canonical/legacy record cannot certify release.
-    """
-    decisions = []
-    for field in ("judge_result", "judge"):
-        value = result.get(field)
-        if value is None or (isinstance(value, dict) and not value):
-            continue
-        if isinstance(value, BaseModel):
-            value = value.model_dump()
-        decision = value.get("decision") if isinstance(value, dict) else None
-        decisions.append(_wire_status_key(decision))
-    return bool(decisions) and all(decision == "accept" for decision in decisions)
-
-
 async def _execute_verification(
     request: VerificationRequest, authorization: Optional[str] = None
 ) -> Dict[str, Any]:
@@ -444,44 +422,14 @@ async def _execute_verification(
         else:
             derived_status = pipeline_ver_status or "unverified"
 
-        # A draft or unconfirmed candidate is diagnostic, never a released
-        # answer. Only explicit final text and jointly consistent canonical
-        # acceptance markers can populate the wire's final_response.
-        terminal_status = result.get("terminal_status")
-        if not isinstance(terminal_status, str) or not terminal_status.strip():
-            terminal_status = "human_review"
-        actual_final = result.get("final_response")
-        final_text = actual_final if isinstance(actual_final, str) and actual_final.strip() else None
-        terminal_accepted = _wire_status_key(terminal_status) == "accepted"
-        verification_accepted = _wire_status_key(pipeline_ver_status) == "verified_and_accepted"
-        can_release = (
-            final_text is not None
-            and terminal_accepted
-            and verification_accepted
-            and _wire_judge_accepts(result)
-        )
-        release_blocked_reason = None
-        if can_release:
-            terminal_status = "accepted"
-            derived_status = "verified_and_accepted"
-        elif terminal_accepted or verification_accepted:
-            terminal_status = "human_review"
-            derived_status = "human_review_required"
-            release_blocked_reason = (
-                "missing_final_response" if final_text is None else "acceptance_markers_inconsistent"
-            )
-        final_response = final_text if can_release else None
-        diagnostic_response = None if can_release else final_text
+        release = release_view(result, derived_status)
 
         resp = {
             "execution_id": result.get("execution_id"),
             "request_id": result.get("request_id"),
             "generation": (result.get("base_llm") or {}).get("model"),
             "draft_response": result.get("draft_response") or result.get("llm_response"),
-            "final_response": final_response,
-            "diagnostic_response": diagnostic_response,
-            "terminal_status": terminal_status,
-            "verification_status": derived_status,
+            **{key: value for key, value in release.items() if key != "release_blocked_reason"},
             "total_latency_ms": _total_latency_ms(result),
             "detector": result.get("detector"),
             "detector_note": "triage signal only — not a verdict; the Verifier is the sole factual arbiter",
@@ -514,8 +462,8 @@ async def _execute_verification(
             "audit": result.get("audit", {}),
         }
 
-        if release_blocked_reason:
-            resp["release_blocked_reason"] = release_blocked_reason
+        if release["release_blocked_reason"]:
+            resp["release_blocked_reason"] = release["release_blocked_reason"]
 
         # Auto-save history if caller is authenticated
         if authorization:

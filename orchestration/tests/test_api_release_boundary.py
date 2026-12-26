@@ -14,6 +14,7 @@ import httpx
 import pydantic
 
 API_SOURCE = (Path(__file__).resolve().parents[1] / "api.py").read_text(encoding="utf-8")
+RELEASE_SOURCE = (Path(__file__).resolve().parents[1] / "release_boundary.py").read_text(encoding="utf-8")
 
 
 def _fixture_api():
@@ -44,6 +45,8 @@ def _fixture_api():
     llm.BaseLLMService = forbidden
     dotenv = types.ModuleType("dotenv")
     dotenv.load_dotenv = lambda: False  # Never read a local environment file.
+    release = types.ModuleType(namespace + ".release_boundary")
+    exec(compile(RELEASE_SOURCE, "orchestration/release_boundary.py", "exec"), release.__dict__)
     api = types.ModuleType(namespace + ".api")
     api.__package__ = namespace
     modules = {
@@ -52,6 +55,7 @@ def _fixture_api():
         namespace + ".graph": graph,
         namespace + ".runtime_validation": validation,
         namespace + ".api": api,
+        namespace + ".release_boundary": release,
         "services": services,
         "services.base_llm_service": llm,
         "dotenv": dotenv,

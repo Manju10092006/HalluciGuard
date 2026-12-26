@@ -54,9 +54,19 @@ network, or startup):
 python -m unittest discover -s orchestration/tests -p test_api_release_boundary.py
 ```
 
-This wire-level gate does not independently establish factual accuracy,
-model execution, or the safety of a separate direct graph client; those
-remain separate release checks.
+The Gradio `/ui` callback and the seven-agent CLI's final display now use
+the same release predicate. An unconfirmed answer is withheld; CLI earlier
+agent outputs and optional raw state are diagnostic only, not released
+answers. Tests execute the actual callback and CLI display functions with
+synthetic graph state, without starting Gradio, GPU, graph, or providers:
+
+```sh
+python -m unittest discover -s orchestration/tests -p test_direct_release_boundary.py
+```
+
+These presentation-level gates do not independently establish factual
+accuracy, model execution, or the safety of other direct graph clients;
+those remain separate release checks.
 
 ## Development APIs
 

@@ -40,6 +40,7 @@ except Exception:
     pass
 
 from orchestration.graph import run_verification
+from orchestration.release_boundary import release_view
 
 
 DEMO_QUERIES = {
@@ -114,7 +115,7 @@ def _display_base_llm(query: str, result: dict[str, Any]) -> None:
     _field("Provider", base.get("provider") or base.get("model_provider") or NOT_EXPOSED)
     _field("Model", base.get("model") or base.get("model_name") or NOT_EXPOSED)
     _field("Latency", f"{base.get('latency_ms')} ms" if base.get("latency_ms") is not None else NOT_EXPOSED)
-    _sub("GENERATED RESPONSE")
+    _sub("GENERATED RESPONSE (UNVERIFIED DRAFT)")
     _quote(draft)
     _sub("WHAT THIS AGENT DID")
     print("Generated the initial candidate answer from the user query; no factual trust is assigned until verification completes.")
@@ -396,10 +397,17 @@ def _display_final(query: str, result: dict[str, Any], reports: list[dict[str, A
     else:
         _field("ReVerifier", "NOT_REQUIRED")
     _field("Memory", _enum(memory.get("status")))
-    _field("Terminal status", result.get("terminal_status"))
-    _field("Verification status", result.get("verification_status"))
-    _sub("FINAL RESPONSE TO USER")
-    _quote(result.get("final_response"))
+    release = release_view(result)
+    _field("Terminal status", release["terminal_status"])
+    _field("Verification status", release["verification_status"])
+    if release["final_response"] is not None:
+        _sub("FINAL RESPONSE TO USER")
+        _quote(release["final_response"])
+    else:
+        _sub("ANSWER WITHHELD")
+        print("Verification did not confirm release. Earlier agent output is diagnostic only.")
+        if release["release_blocked_reason"]:
+            _field("Release blocked", release["release_blocked_reason"])
     _sub("COMPLETE PIPELINE TRACE")
     statuses = _trace_statuses(result)
     labels = [
