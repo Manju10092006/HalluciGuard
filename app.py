@@ -26,6 +26,7 @@ import gradio as gr
 import uvicorn
 from orchestration.api import app as fastapi_app
 from orchestration.graph import run_verification
+from orchestration.release_boundary import release_view
 
 
 @spaces.GPU
@@ -42,9 +43,10 @@ def verify_claim(user_query: str, domain: str = "general") -> str:
                 generation_mode="normal",
             )
         )
-        status = result.get("verification_status", "unverified").upper()
-        terminal = result.get("terminal_status", "completed")
-        final_resp = result.get("final_response") or result.get("draft_response") or "No response generated."
+        release = release_view(result)
+        status = release["verification_status"].upper()
+        terminal = release["terminal_status"]
+        final_resp = release["final_response"]
         
         detector_info = result.get("detector", {})
         verifier_info = result.get("verifier", {})
@@ -52,11 +54,14 @@ def verify_claim(user_query: str, domain: str = "general") -> str:
         output = [
             f"=== VERIFICATION RESULT: {status} (Status: {terminal}) ===",
             "",
-            f"Final Answer:\n{final_resp}",
+            (f"Final Answer:\n{final_resp}" if final_resp is not None
+             else "Answer withheld: verification did not confirm release."),
             "",
             "--- Agent Analysis ---",
         ]
         
+        if release["release_blocked_reason"]:
+            output.append(f"Release blocked: {release['release_blocked_reason']}")
         if detector_info:
             output.append(f"• Detector Risk Score: {detector_info.get('hallucination_risk_score', 'N/A')}")
         if verifier_info:
