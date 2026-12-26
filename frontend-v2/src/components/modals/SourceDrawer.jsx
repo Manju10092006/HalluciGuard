@@ -14,7 +14,7 @@ import { evidenceCitation } from '../../lib/verify-chat.mjs'
  * zero new deps). Flat right-side panel: header (source title), body
  * (excerpt + verdict + lineage), footer (actions). MIT (shadcn).
  */
-export function SourceDrawer({ source, isOpen, onClose }) {
+export function SourceDrawer({ source, isOpen, onClose, onCloseAutoFocus }) {
   // Re-check the link at the actual navigation surface; map metadata is not
   // a trust decision, and a malformed/unreported source has no link.
   const target = source?.citationStatus === 'reported_http_url'
@@ -23,6 +23,7 @@ export function SourceDrawer({ source, isOpen, onClose }) {
   return (
     <Sheet
       open={!!isOpen}
+      modal={true}
       onOpenChange={(open) => {
         if (!open) onClose?.()
       }}
@@ -31,6 +32,8 @@ export function SourceDrawer({ source, isOpen, onClose }) {
         side="right"
         className="flex w-full max-w-[420px] flex-col gap-0 bg-hg-surface p-0 sm:max-w-[420px]"
         aria-label="Evidence passage"
+        data-evidence-drawer=""
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         {source && (
           <>
@@ -128,6 +131,7 @@ export function SourceDrawer({ source, isOpen, onClose }) {
                 <button
                   type="button"
                   onClick={onClose}
+                  aria-label="Close evidence passage"
                   className="rounded-full border border-hg-line px-4 py-2 text-[13px] font-semibold text-hg-text transition-colors hover:bg-hg-sunken"
                 >
                   Close
@@ -139,6 +143,10 @@ export function SourceDrawer({ source, isOpen, onClose }) {
       </SheetContent>
 
       <style>{`
+        [data-evidence-drawer] :is(button, a):focus-visible {
+          outline: 2px solid var(--accent, currentColor);
+          outline-offset: 2px;
+        }
         .relationship-badge {
           display: inline-flex;
           align-items: center;

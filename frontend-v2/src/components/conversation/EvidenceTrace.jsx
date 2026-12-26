@@ -94,7 +94,7 @@ export function EvidenceTrace({ summary, sources, onOpenSource }) {
                       type="button"
                       className="open-source-link"
                       aria-label={`Inspect passage: ${src.title}`}
-                      onClick={() => onOpenSource?.(src)}
+                      onClick={(event) => onOpenSource?.(src, event.currentTarget)}
                     >
                       <span>Inspect passage</span>
                       <ExternalLink size={12} />

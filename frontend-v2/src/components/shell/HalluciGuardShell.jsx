@@ -8,6 +8,7 @@ import { AppearanceModal } from '../modals/AppearanceModal'
 import { SettingsModal } from '../modals/SettingsModal'
 import { SourceDrawer } from '../modals/SourceDrawer'
 import { verifyChatQuery, VerificationDisplayLimitError } from '../../lib/verify-chat.mjs'
+import { restoreEvidenceFocus } from '../../lib/evidence-focus.mjs'
 import { PAGE_HISTORY_LIMITS, attemptCount, sessionAdmission, replaceSession, removeSession, createRequestGate } from '../../lib/page-history.mjs'
 
 export function HalluciGuardShell() {
@@ -23,6 +24,8 @@ export function HalluciGuardShell() {
   const requestGate = requestGateRef.current
   const [isAppearanceOpen, setIsAppearanceOpen] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const sourceTriggerRef = useRef(null)
+  const workspaceRef = useRef(null)
   const [activeSource, setActiveSource] = useState(null)
   const [isSourceDrawerOpen, setIsSourceDrawerOpen] = useState(false)
 
@@ -106,9 +109,16 @@ export function HalluciGuardShell() {
   }
 
   // Open primary source in slide-out drawer
-  const handleOpenSource = (source) => {
+  const handleOpenSource = (source, trigger) => {
+    sourceTriggerRef.current = trigger || null
     setActiveSource(source)
     setIsSourceDrawerOpen(true)
+  }
+
+  const handleRestoreSourceFocus = (event) => {
+    const opener = sourceTriggerRef.current
+    sourceTriggerRef.current = null
+    restoreEvidenceFocus(event, opener, workspaceRef.current)
   }
 
   // The route renders the response contract, never a keyword-generated verdict.
@@ -240,7 +250,7 @@ export function HalluciGuardShell() {
         )}
 
         {/* Workspace Central Stage */}
-        <main className="chat-main-viewport">
+        <main className="chat-main-viewport" ref={workspaceRef} tabIndex={-1}>
           {notice && <p className="chat-run-notice" role="status">{notice}</p>}
           {isHome ? (
             <EmptyVerificationState
@@ -306,6 +316,7 @@ export function HalluciGuardShell() {
         source={activeSource}
         isOpen={isSourceDrawerOpen}
         onClose={() => setIsSourceDrawerOpen(false)}
+        onCloseAutoFocus={handleRestoreSourceFocus}
       />
 
       <style>{`

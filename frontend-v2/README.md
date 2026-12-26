@@ -64,11 +64,14 @@ without navigation. The drawer shows the normalized destination and opens it
 in a separate tab with opener/referrer protection. This is a syntactic check,
 not a fetch, authenticity check, safety endorsement, or validation of the
 reported passage; user-selected destinations may redirect.
+The evidence drawer is a modal with visible keyboard focus. Closing via
+Escape, backdrop or either close control restores focus to the initiating
+passage button, or the workspace if that button no longer exists.
 
 ## Offline contract checks
 
 ```sh
-node --test test/verify-chat.test.mjs test/page-history.test.mjs
+node --test test/verify-chat.test.mjs test/page-history.test.mjs test/evidence-focus.test.mjs
 ```
 
 The check includes a loopback HTTP fixture and does not use a live

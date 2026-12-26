@@ -10,6 +10,27 @@ const frontend = path.resolve(__dirname, '..');
 const next = path.join(frontend, '.next');
 const standalone = path.join(next, 'standalone');
 
+async function checkDrawerKeyboard(page) {
+  const dialog = page.getByRole('dialog');
+  await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]'), null, { timeout: 3000 });
+  for (const direction of ['Tab', 'Shift+Tab']) {
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press(direction);
+      assert.equal(await dialog.evaluate(node => node.contains(document.activeElement)), true, direction + ' must stay in evidence drawer');
+      assert.equal(await dialog.evaluate(() => {
+        const style = getComputedStyle(document.activeElement);
+        return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
+      }), true, 'keyboard focus must be visibly indicated');
+    }
+  }
+}
+
+async function expectDrawerFocusReturned(page, name) {
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await page.waitForFunction(label => document.activeElement?.getAttribute('aria-label') === label, name, { timeout: 3000 });
+}
+
+
 
 (async () => {
   if (!fs.existsSync(path.join(standalone, 'server.js'))) {
@@ -81,7 +102,9 @@ const standalone = path.join(next, 'standalone');
     await traceToggle.press('Enter');
     await page.getByText('Not required', { exact: false }).waitFor();
     await page.getByRole('button', { name: /Evidence trace/ }).click();
-    await page.getByRole('button', { name: 'Inspect passage: Reported hours' }).click();
+    const linkedOpener = page.getByRole('button', { name: 'Inspect passage: Reported hours' });
+    await linkedOpener.focus();
+    await linkedOpener.press('Enter');
     const linkedDrawer = page.getByRole('dialog');
     await linkedDrawer.getByText('Neutral passage', { exact: true }).first().waitFor();
     const link = linkedDrawer.getByRole('link', { name: 'Open reported URL on example.test (opens in new tab)' });
@@ -91,8 +114,10 @@ const standalone = path.join(next, 'standalone');
     await linkedDrawer.getByText('Fixture City', { exact: true }).waitFor();
     await linkedDrawer.getByText('https://example.test/hours', { exact: true }).waitFor();
     await linkedDrawer.getByText('An available link is not a guarantee of authenticity or destination safety.', { exact: false }).waitFor();
-    // Inspect the evidence disclosure without following any external link.
+    // Keyboard trap, Escape and return to the actual initiating button.
+    await checkDrawerKeyboard(page);
     await page.keyboard.press('Escape');
+    await expectDrawerFocusReturned(page, 'Inspect passage: Reported hours');
     await page.getByRole('button', { name: 'Inspect passage: Unsupported URL fixture' }).click();
     const rejectedDrawer = page.getByRole('dialog');
     await rejectedDrawer.getByText('Unsupported or malformed URL; navigation disabled.', { exact: true }).waitFor();
@@ -100,13 +125,19 @@ const standalone = path.join(next, 'standalone');
     assert.equal(await rejectedDrawer.getByRole('link').count(), 0);
     assert.equal(await rejectedDrawer.locator('img,script,[onerror]').count(), 0);
     assert.equal(await page.evaluate(() => window.__citationInjected), undefined);
-    await page.keyboard.press('Escape');
+    await checkDrawerKeyboard(page);
+    await rejectedDrawer.getByRole('button', { name: 'Close evidence passage', exact: true }).click();
+    await expectDrawerFocusReturned(page, 'Inspect passage: Unsupported URL fixture');
     await page.getByRole('button', { name: 'Inspect passage: Missing URL fixture' }).click();
     const missingDrawer = page.getByRole('dialog');
     await missingDrawer.getByText('No URL was reported.', { exact: true }).waitFor();
     await missingDrawer.getByText('Named archive only', { exact: true }).waitFor();
     assert.equal(await missingDrawer.getByRole('link').count(), 0);
-    await page.keyboard.press('Escape');
+    // Desktop has a visible backdrop to the left of the right-side drawer.
+    const bounds = await missingDrawer.boundingBox();
+    assert.ok(bounds.x > 100);
+    await page.mouse.click(Math.floor(bounds.x / 2), 450);
+    await expectDrawerFocusReturned(page, 'Inspect passage: Missing URL fixture');
     await page.getByLabel('Verification input').fill('Review fixture');
     await page.getByRole('button', { name: 'Submit claim for verification' }).click();
     await page.getByText('No answer was released.', { exact: true }).waitFor();
@@ -128,7 +159,7 @@ const standalone = path.join(next, 'standalone');
     await page.waitForFunction(() => document.querySelectorAll('article[aria-label="Verification result"]').length === 3);
     assert.deepEqual(requests, ['Release fixture', 'Review fixture', 'Offline failure fixture', 'Oversized display fixture', 'Release fixture'].map(q => [q, 'normal']));
     assert.deepEqual(errors, []);
-    console.log('PASS: Desktop Chromium /chat: released answer, citation disclosure and disabled malformed/missing links, skipped stage, review hides draft, 503 shows no invented result, oversized response withheld and next request succeeds.');
+    console.log('PASS: Desktop Chromium /chat: released answer, citation disclosure, modal keyboard trap/focus return and disabled malformed/missing links, skipped stage, review hides draft, 503 shows no invented result, oversized response withheld and next request succeeds.');
     // Five previous calls include failed and over-budget responses. One more
     // reaches the chat limit; a delayed response locks navigation/admission.
     await page.getByLabel('Verification input').fill('Delayed fixture');
@@ -181,17 +212,20 @@ const standalone = path.join(next, 'standalone');
     const mobileDrawer = await phone.getByRole('dialog').boundingBox();
     assert.ok(mobileDrawer.width <= 390);
     assert.equal(await phone.getByRole('dialog').getByRole('link', { name: 'Open reported URL on example.test (opens in new tab)' }).getAttribute('href'), 'https://example.test/hours');
-    await phone.keyboard.press('Escape');
+    await checkDrawerKeyboard(phone);
+    await phone.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+    await expectDrawerFocusReturned(phone, 'Inspect passage: Reported hours');
     await phone.getByRole('button', { name: 'Inspect passage: Unsupported URL fixture' }).click();
     await phone.getByRole('dialog').getByText('Unsupported or malformed URL; navigation disabled.', { exact: true }).waitFor();
     assert.equal(await phone.getByRole('dialog').getByRole('link').count(), 0);
     await phone.keyboard.press('Escape');
+    await expectDrawerFocusReturned(phone, 'Inspect passage: Unsupported URL fixture');
     await phone.getByLabel('Verification input').fill('Oversized display fixture');
     await phone.getByRole('button', { name: 'Submit claim for verification' }).click();
     await phone.getByRole('status').getByText('No part of that response was shown.', { exact: false }).waitFor();
     assert.equal(await phone.getByRole('article', { name: 'Verification result' }).count(), 1);
     assert.equal(await phone.getByText('OVERLIMIT ANSWER MARKER', { exact: true }).count(), 0);
-    console.log('PASS: 390px Chromium /chat: released answer and over-budget response not displayed.');
+    console.log('PASS: 390px Chromium /chat: released answer, accessible evidence modal and over-budget response not displayed.');
   } finally {
     if (browser) await browser.close();
     app.kill();
