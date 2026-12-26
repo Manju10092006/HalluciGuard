@@ -452,6 +452,10 @@ async def _execute_verification(
     Raises:
         HTTPException: If the verification pipeline encounters an unrecoverable error.
     """
+    # A supplied credential is an explicit authentication attempt, not a
+    # request to fall back to the guest flow. Validate before expensive work.
+    # Missing Authorization remains the existing anonymous verification path.
+    user = _require_auth_user(authorization) if authorization is not None else None
     try:
         result = await run_verification(
             user_query=request.user_query,
@@ -521,13 +525,11 @@ async def _execute_verification(
             resp["release_blocked_reason"] = release["release_blocked_reason"]
 
         # Auto-save history if caller is authenticated
-        if authorization:
-            user = _get_auth_user(authorization)
-            if user:
-                try:
-                    save_user_history(user["id"], request.user_query, resp)
-                except Exception:
-                    logger.exception("Failed to persist verification history")
+        if user:
+            try:
+                save_user_history(user["id"], request.user_query, resp)
+            except Exception:
+                logger.exception("Failed to persist verification history")
 
         return resp
     except Exception as exc:
@@ -538,19 +540,31 @@ async def _execute_verification(
         ) from exc
 
 
+def _verification_authorization(values: Optional[List[str]]) -> Optional[str]:
+    if values is None:
+        return None
+    if len(values) != 1:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required. Please provide a valid Bearer token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return values[0]
+
+
 @app.post("/verify", dependencies=[Depends(_require_verification_origin)])
 async def verify(
     request: VerificationRequest,
-    authorization: Optional[str] = Header(None),
+    authorization: Optional[List[str]] = Header(None),
 ) -> Dict[str, Any]:
     """Main verification endpoint that orchestrates the full pipeline."""
-    return await _execute_verification(request, authorization=authorization)
+    return await _execute_verification(request, authorization=_verification_authorization(authorization))
 
 
 @app.post("/api/v1/verify", dependencies=[Depends(_require_verification_origin)])
 async def verify_v1(
     request: VerificationRequest,
-    authorization: Optional[str] = Header(None),
+    authorization: Optional[List[str]] = Header(None),
 ) -> Dict[str, Any]:
     """API v1 verification endpoint (alias for /verify)."""
-    return await _execute_verification(request, authorization=authorization)
+    return await _execute_verification(request, authorization=_verification_authorization(authorization))
