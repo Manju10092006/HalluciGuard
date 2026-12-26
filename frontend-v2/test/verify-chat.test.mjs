@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { test } from "node:test";
-import { mapChatVerification, verifyChatQuery } from "../src/lib/verify-chat.mjs";
+import { mapChatVerification, verifyChatQuery, VERIFY_DISPLAY_LIMITS, VerificationDisplayLimitError } from "../src/lib/verify-chat.mjs";
 
 const accepted = {
   terminal_status: "accepted",
@@ -188,4 +188,70 @@ test("limits decompressed verifier output, not the encoded Content-Length", asyn
   t.after(() => new Promise((resolve, reject) => server.close((err) => err ? reject(err) : resolve())));
   const backendUrl = `http://127.0.0.1:${server.address().port}`;
   await assert.rejects(verifyChatQuery("fixture", { backendUrl }), /size limit/);
+});
+
+const limits = VERIFY_DISPLAY_LIMITS;
+const passageFixture = (i = 1) => ({ snippet: `Synthetic passage ${i}`, entailment_label: "entailment", url: "https://example.test/passage" });
+const claimFixture = (i = 1, count = 0) => ({ claim_text: `Synthetic claim ${i}`, verdict: "verified", evidence: Array.from({ length: count }, (_, j) => passageFixture(j)) });
+const withClaims = (claims, extra = {}) => ({ ...accepted, ...extra, verifier: { claim_evidence: claims } });
+
+test("accepts exact display count ceilings with complete claims and passage order", () => {
+  const claims = Array.from({ length: limits.claims }, (_, i) => claimFixture(i + 1, i < limits.passagesTotal / limits.passagesPerClaim ? limits.passagesPerClaim : 0));
+  const result = mapChatVerification(withClaims(claims));
+  assert.equal(result.text, accepted.final_response);
+  assert.equal(result.claims.length, limits.claims);
+  assert.equal(result.sources.length, limits.passagesTotal);
+  assert.equal(result.claims.at(-1).text, "Synthetic claim 64");
+  assert.equal(result.sources.at(-1).id, "04-31");
+  assert.equal(result.evidenceSummary.totalSources, limits.passagesTotal);
+  assert.equal(result.evidenceSummary.supportingCount, limits.passagesTotal);
+});
+
+test("rejects the entire result for any count overflow, including empty records", () => {
+  for (const claims of [
+    Array(limits.claims + 1).fill(null),
+    [{ claim_text: "", evidence: Array(limits.passagesPerClaim + 1).fill(null) }],
+    [...Array.from({ length: 4 }, (_, i) => claimFixture(i, limits.passagesPerClaim)), claimFixture(5, 1)],
+  ]) {
+    assert.throws(() => mapChatVerification(withClaims(claims)), VerificationDisplayLimitError);
+    assert.throws(() => mapChatVerification(withClaims(claims, { terminal_status: "human_review" })), VerificationDisplayLimitError);
+  }
+});
+
+test("accepts exact individual text sizes and rejects over-budget strings before normalizing", () => {
+  const largeAnswer = "a".repeat(limits.answer);
+  const largeClaim = "c".repeat(limits.claim);
+  const largeExcerpt = "e".repeat(limits.excerpt);
+  const result = mapChatVerification(withClaims([{ claim_text: largeClaim, evidence: [{ snippet: largeExcerpt, title: "t".repeat(limits.title), source: "s".repeat(limits.source) }] }], { final_response: largeAnswer }));
+  assert.equal(result.text, largeAnswer);
+  assert.equal(result.claims[0].text, largeClaim);
+  assert.equal(result.sources[0].excerpt, largeExcerpt);
+  for (const oversized of [
+    { ...accepted, final_response: largeAnswer + " " },
+    withClaims([{ claim_text: largeClaim + " ", evidence: [] }]),
+    withClaims([{ claim_text: "a", evidence: [{ snippet: largeExcerpt + " " }] }]),
+    withClaims([{ claim_text: "a", evidence: [{ snippet: "b", title: "t".repeat(limits.title + 1) }] }]),
+    withClaims([{ claim_text: "a", evidence: [{ snippet: "b", source: "s".repeat(limits.source + 1) }] }]),
+    withClaims([{ claim_text: "a", evidence: [{ snippet: "b", url: "https://example.test/" + "x".repeat(limits.url) }] }]),
+    { ...accepted, verification_status: ".".repeat(limits.label + 1) },
+    { ...accepted, agent_outcomes: { verifier: { executed: true, reason: "r".repeat(limits.stageReason + 1) } } },
+  ]) assert.throws(() => mapChatVerification(oversized), VerificationDisplayLimitError);
+});
+
+test("bounds combined strings even when every individual field is within its limit", () => {
+  const evidence = Array.from({ length: 32 }, (_, i) => ({ snippet: "a".repeat(i === 31 ? limits.excerpt - 1 : limits.excerpt) }));
+  const result = { verifier: { claim_evidence: [{ claim_text: "a", evidence }] } };
+  assert.equal(mapChatVerification(result).sources.length, 32);
+  evidence[31].snippet += "a";
+  assert.throws(() => mapChatVerification(result), VerificationDisplayLimitError);
+});
+
+test("a small HTTP JSON body can still exceed the structural budget; no partial result escapes", async () => {
+  const oversized = withClaims(Array.from({ length: limits.claims + 1 }, (_, i) => claimFixture(i)));
+  const body = JSON.stringify(oversized);
+  assert.ok(body.length < 100000);
+  await assert.rejects(verifyChatQuery("fixture", {
+    backendUrl: "http://127.0.0.1",
+    fetchImpl: async () => new Response(body, { headers: { "Content-Type": "application/json" } }),
+  }), VerificationDisplayLimitError);
 });

@@ -8,6 +8,7 @@ const text = (value) => typeof value === "string" ? value.trim() : "";
 const array = (value) => Array.isArray(value) ? value : [];
 const key = (value) => text(value).toLowerCase().split(".").at(-1);
 const url = (value) => {
+  if (typeof value !== "string") return null;
   try {
     const parsed = new URL(value);
     return ["http:", "https:"].includes(parsed.protocol) && !parsed.username && !parsed.password ? parsed : null;
@@ -23,9 +24,74 @@ const JUDGE_PRESENTATIONS = {
   fallback: { status: "UNCERTAIN", title: "Verification incomplete", tone: "insufficient" },
 };
 
+// Per-result display cost limits, independent of decoded response byte size.
+// Count raw report/passage entries (including empty ones) and bound strings
+// before trimming, URL parsing, splitting labels, or constructing UI state.
+// Never slice evidence or release only the leading portion of an answer.
+export const VERIFY_DISPLAY_LIMITS = Object.freeze({
+  claims: 64,
+  passagesPerClaim: 32,
+  passagesTotal: 128,
+  answer: 32768,
+  claim: 8192,
+  excerpt: 8192,
+  title: 1024,
+  source: 512,
+  url: 4096,
+  label: 128,
+  stageReason: 4096,
+  totalText: 262144,
+});
+
+export class VerificationDisplayLimitError extends Error {
+  constructor() {
+    super("Verification response exceeds this workspace's display limits");
+    this.name = "VerificationDisplayLimitError";
+  }
+}
+
+function assertDisplayBudget(response) {
+  const limits = VERIFY_DISPLAY_LIMITS;
+  const fail = () => { throw new VerificationDisplayLimitError(); };
+  let totalText = 0;
+  let totalPassages = 0;
+  const measure = (value, limit) => {
+    if (typeof value !== "string") return;
+    totalText += value.length;
+    if (value.length > limit || totalText > limits.totalText) fail();
+  };
+  measure(response.terminal_status, limits.label);
+  measure(response.verification_status, limits.label);
+  measure(response.judge_result?.decision, limits.label);
+  measure(response.judge?.decision, limits.label);
+  measure(response.final_response, limits.answer);
+  const reports = array(response.verifier?.claim_evidence);
+  if (reports.length > limits.claims) fail();
+  for (const report of reports) {
+    const passages = array(report?.evidence);
+    totalPassages += passages.length;
+    if (passages.length > limits.passagesPerClaim || totalPassages > limits.passagesTotal) fail();
+    measure(report?.claim_text, limits.claim);
+    measure(report?.verdict, limits.label);
+    for (const passage of passages) {
+      measure(passage?.snippet, limits.excerpt);
+      measure(passage?.title, limits.title);
+      measure(passage?.source, limits.source);
+      measure(passage?.url, limits.url);
+      measure(passage?.entailment_label, limits.label);
+    }
+  }
+  for (const [id] of STAGES) {
+    const outcome = response.agent_outcomes?.[id];
+    measure(outcome?.status, limits.label);
+    measure(outcome?.reason, limits.stageReason);
+  }
+}
+
 /** Map the backend contract, never a draft or correction candidate, to the answer surface. */
 export function mapChatVerification(response) {
   if (!response || typeof response !== "object" || Array.isArray(response)) throw new Error("Invalid verification response");
+  assertDisplayBudget(response);
   const terminal = key(response.terminal_status);
   const verification = key(response.verification_status);
   const decision = key(response.judge_result?.decision || response.judge?.decision);

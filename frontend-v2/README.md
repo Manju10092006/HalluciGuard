@@ -5,7 +5,15 @@ HalluciGuard `POST /verify` API. It never substitutes a simulated verdict or
 evidence on failure. The client accepts JSON responses only, with an 8 MiB
 ceiling on decoded response bytes. An oversized, malformed or unreadable
 response is discarded in full rather than partially displayed or treated as a
-release. This is a client-side guard, not a server-side request/output quota.
+release. A separate per-result display budget limits raw claim records to 64,
+passages per claim to 32 and total passages to 128 (including empty records).
+Input strings consumed by the display mapper are measured in UTF-16 code
+units, at most 262,144 in aggregate: answer 32,768; each claim and excerpt
+8,192; title 1,024; source 512; URL and stage reason 4,096; enum/status labels
+128. No oversized answer, claim or evidence list is cut to fit; the workspace
+shows a no-result notice and allows a narrower query. These are conservative
+client-side review limits, not measured capacity, server-side quotas, or a
+bound on aggregate history across many runs.
 Account actions, file ingestion and flow creation are not
 wired on this route. Conversation recents are in memory for the current page;
 individual requests do not send prior turns or account tokens.

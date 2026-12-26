@@ -7,7 +7,7 @@ import { VerificationComposer } from '../composer/VerificationComposer'
 import { AppearanceModal } from '../modals/AppearanceModal'
 import { SettingsModal } from '../modals/SettingsModal'
 import { SourceDrawer } from '../modals/SourceDrawer'
-import { verifyChatQuery } from '../../lib/verify-chat.mjs'
+import { verifyChatQuery, VerificationDisplayLimitError } from '../../lib/verify-chat.mjs'
 
 export function HalluciGuardShell() {
 
@@ -128,10 +128,12 @@ export function HalluciGuardShell() {
       }
       setActiveSession(completed)
       setRecentSessions((prev) => [completed, ...prev.filter((past) => past.id !== completed.id)])
-    } catch {
-      setNotice(controller.signal.aborted
-        ? 'No verification result arrived before the request ended. You can retry.'
-        : 'No verification result was received. Check the service connection and try again.')
+    } catch (error) {
+      setNotice(error instanceof VerificationDisplayLimitError
+        ? 'The verifier response exceeds this workspace’s display limits. No part of that response was shown. Try a narrower query.'
+        : controller.signal.aborted
+          ? 'No verification result arrived before the request ended. You can retry.'
+          : 'No verification result was received. Check the service connection and try again.')
       setActiveSession({ ...session, statusBadge: 'No result' })
     } finally {
       clearTimeout(timeout)

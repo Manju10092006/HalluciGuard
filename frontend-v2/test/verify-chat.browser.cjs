@@ -29,6 +29,14 @@ const standalone = path.join(next, 'standalone');
     const received = JSON.parse(body);
     requests.push([received.user_query, received.generation_mode]);
     if (received.user_query === 'Offline failure fixture') { res.writeHead(503).end(); return }
+    if (received.user_query === 'Oversized display fixture') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        terminal_status: 'accepted', verification_status: 'verified_and_accepted',
+        judge_result: { decision: 'ACCEPT' }, final_response: 'OVERLIMIT ANSWER MARKER',
+        verifier: { claim_evidence: Array.from({ length: 65 }, (_, i) => ({ claim_text: `OVERLIMIT CLAIM ${i}`, verdict: 'verified' })) },
+      }));
+      return;
+    }
     const held = received.user_query === 'Review fixture';
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
       terminal_status: held ? 'human_review' : 'accepted',
@@ -82,9 +90,19 @@ const standalone = path.join(next, 'standalone');
     await page.getByLabel('Verification input').fill('Offline failure fixture');
     await page.getByRole('button', { name: 'Submit claim for verification' }).click();
     await page.getByRole('status').getByText('No verification result was received.', { exact: false }).waitFor();
-    assert.deepEqual(requests, ['Release fixture', 'Review fixture', 'Offline failure fixture'].map(q => [q, 'normal']));
+    await page.getByLabel('Verification input').fill('Oversized display fixture');
+    await page.getByRole('button', { name: 'Submit claim for verification' }).click();
+    await page.getByRole('status').getByText('No part of that response was shown.', { exact: false }).waitFor();
+    assert.equal(await page.getByRole('article', { name: 'Verification result' }).count(), 2);
+    assert.equal(await page.getByText('OVERLIMIT ANSWER MARKER', { exact: true }).count(), 0);
+    assert.equal(await page.getByText(/OVERLIMIT CLAIM/).count(), 0);
+    await page.getByLabel('Verification input').fill('Release fixture');
+    await page.getByRole('button', { name: 'Submit claim for verification' }).click();
+    await page.getByText('Fixture: the east gate closes at six.', { exact: true }).last().waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('article[aria-label="Verification result"]').length === 3);
+    assert.deepEqual(requests, ['Release fixture', 'Review fixture', 'Offline failure fixture', 'Oversized display fixture', 'Release fixture'].map(q => [q, 'normal']));
     assert.deepEqual(errors, []);
-    console.log('PASS: Desktop Chromium /chat: released answer, neutral evidence drawer, skipped stage, review hides draft, 503 shows no invented result.');
+    console.log('PASS: Desktop Chromium /chat: released answer, neutral evidence drawer, skipped stage, review hides draft, 503 shows no invented result, oversized response withheld and next request succeeds.');
     const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
     await mobile.route('**/*', route => /^(http:\/\/127\.0\.0\.1:(18765|18766))(\/|$)/.test(route.request().url()) ? route.continue() : route.abort());
     const phone = await mobile.newPage();
@@ -98,7 +116,13 @@ const standalone = path.join(next, 'standalone');
     await phone.getByRole('button', { name: 'Inspect passage: Reported hours' }).click();
     const mobileDrawer = await phone.getByRole('dialog').boundingBox();
     assert.ok(mobileDrawer.width <= 390);
-    console.log('PASS: 390px Chromium /chat: submit and render released answer.');
+    await phone.keyboard.press('Escape');
+    await phone.getByLabel('Verification input').fill('Oversized display fixture');
+    await phone.getByRole('button', { name: 'Submit claim for verification' }).click();
+    await phone.getByRole('status').getByText('No part of that response was shown.', { exact: false }).waitFor();
+    assert.equal(await phone.getByRole('article', { name: 'Verification result' }).count(), 1);
+    assert.equal(await phone.getByText('OVERLIMIT ANSWER MARKER', { exact: true }).count(), 0);
+    console.log('PASS: 390px Chromium /chat: released answer and over-budget response not displayed.');
   } finally {
     if (browser) await browser.close();
     app.kill();
