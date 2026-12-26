@@ -207,7 +207,7 @@ Some integration tests require network access, provider credentials, n8n, or mod
 | LLM routing | [LLM providers](docs/llm-providers.md) |
 | Training and demonstrations | [Experiments](docs/experiments.md) |
 | Papers, datasets and models | [Research](docs/research.md) |
-| Operations | [Deployment](docs/DEPLOYMENT.md) · [Runbook](docs/runbook.md) |
+| Operations | [Deployment](docs/DEPLOYMENT.md) · [Incident response and recovery](docs/incident-response.md) · [Verifier development runbook](docs/runbook.md) |
 
 ## Limitations
 
