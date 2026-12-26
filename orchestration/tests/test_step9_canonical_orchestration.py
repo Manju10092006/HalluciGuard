@@ -661,6 +661,9 @@ async def test_memory_only_persists_verified_facts_and_emits_memory_result(monke
 
     state = make_base_state(
         judge_decision="ACCEPT",
+        judge_result={"decision": "ACCEPT"},
+        terminal_status="accepted",
+        verification_status="verified_and_accepted",
         reverification_result=rev_res.model_dump(),
         final_response="Python was created by Guido van Rossum.",
     )

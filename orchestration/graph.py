@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, List, Optional
 from langgraph.graph import END, START, StateGraph
 
 from services.base_llm_service import BaseLLMService
+from .release_boundary import release_view
 from .state import (
     HalluciGuardState,
     add_bus_message,
@@ -924,6 +925,17 @@ async def _judge_node(state: HalluciGuardState) -> dict[str, Any]:
         max_retries = int(state.get("max_retries", 2))
         corr_attempts = int(state.get("correction_attempt_count", 0))
         reverification_res = state.get("reverification_result")
+        # The post-correction reports describe the corrected candidate, not the
+        # original draft. Judge retry instructions and final release must use
+        # that same text. Missing candidate is an inconsistent stage result.
+        if reverification_res is not None:
+            correction = state.get("correction_result")
+            draft_resp = correction.get("corrected_text") if isinstance(correction, dict) else None
+        if not isinstance(draft_resp, str) or not draft_resp.strip():
+            return _failure_update(
+                state, "judge", RuntimeError("missing answer candidate"),
+                retryable=True, error_type="MissingAnswerCandidate",
+            )
 
         # BUG-016 FIX: Pass the actual retry_count to the Judge.
         # The Judge decides based on evidence; the Supervisor/orchestrator
@@ -954,6 +966,21 @@ async def _judge_node(state: HalluciGuardState) -> dict[str, Any]:
         new_retry_count = retry_count + 1 if decision_val == "VERIFY_AGAIN" else retry_count
 
         if decision_val == "ACCEPT":
+            if reverification_res is not None and (
+                not isinstance(reverification_res, dict)
+                or reverification_res.get("passed") is not True
+                or type(reverification_res.get("remaining_contradictions")) is not int
+                or reverification_res["remaining_contradictions"] != 0
+                or str(reverification_res.get("status", "")).lower() not in {"completed", "success"}
+            ):
+                # Keep the reported Judge result for diagnosis, without treating
+                # an inconsistent post-correction acceptance as a release.
+                update = _failure_update(
+                    state, "judge", RuntimeError("inconsistent reverification"),
+                    retryable=True, error_type="InconsistentReverification",
+                )
+                update.update(judge=dumped_judge, judge_result=dumped_judge, judge_decision=decision_val)
+                return update
             route = "memory"
             verification_status = "verified_and_accepted"
         elif decision_val == "CORRECT":
@@ -998,6 +1025,7 @@ async def _judge_node(state: HalluciGuardState) -> dict[str, Any]:
             "correction_request": corr_req,
             "route": route,
             "terminal_status": "accepted" if decision_val == "ACCEPT" else state.get("terminal_status"),
+            **({"final_response": draft_resp} if decision_val == "ACCEPT" else {}),
             "retry_count": new_retry_count,
             "verification_status": verification_status,
             "inter_agent_bus": bus,
@@ -1522,14 +1550,14 @@ async def _memory_node(state: HalluciGuardState) -> dict[str, Any]:
 
     node_start = start_timer()
 
-    # Sourcing verified facts: ONLY if judge accepted and reverification passed (if reverification ran)
-    judge_decision = str(state.get("judge_decision", "")).upper()
+    # Memory is a side effect, not an authority to release or persist a held answer.
+    release = release_view(state)
     rev_res = state.get("reverification_result")
 
     verified_reports: list[dict[str, Any]] = []
 
-    # Memory must not store anything if Judge did not ACCEPT or if reverification failed
-    if judge_decision == "ACCEPT":
+    # Memory must not store anything if the release contract is unconfirmed.
+    if release["final_response"] is not None:
         if rev_res and isinstance(rev_res, dict):
             if rev_res.get("passed") is True:
                 v_res = rev_res.get("verifier_result", {})
@@ -1597,7 +1625,10 @@ async def _memory_node(state: HalluciGuardState) -> dict[str, Any]:
             "agent_outcomes": _build_agent_outcomes(
                 state, memory_result=_dump(mem_result)
             ),
-            "final_response": state.get("final_response") or state.get("llm_response", ""),
+            "final_response": state.get("final_response"),
+            **({"terminal_status": release["terminal_status"],
+                "verification_status": release["verification_status"]}
+               if release["release_blocked_reason"] else {}),
             "inter_agent_bus": bus,
             "updated_at": utc_now(),
             "trace": add_trace(
@@ -1700,7 +1731,7 @@ async def _memory_node(state: HalluciGuardState) -> dict[str, Any]:
             "agent_outcomes": _build_agent_outcomes(
                 state, memory_result=_dump(mem_result)
             ),
-            "final_response": state.get("final_response") or state.get("llm_response", ""),
+            "final_response": state.get("final_response"),
             "inter_agent_bus": bus,
             "updated_at": utc_now(),
             "trace": add_trace(
@@ -1717,10 +1748,9 @@ async def _memory_node(state: HalluciGuardState) -> dict[str, Any]:
         # BUG-012 FIX: Memory is a side-effect/audit layer.
         # Memory failure must NOT invalidate an already accepted answer.
         # The answer remains accepted; memory failure is recorded for observability.
-        judge_decision = str(state.get("judge_decision", "")).upper()
-        answer_already_accepted = judge_decision == "ACCEPT"
+        answer_already_accepted = release_view(state)["final_response"] is not None
         update = _failure_update(state, "memory", exc, retryable=True, error_type=type(exc).__name__)
-        update["final_response"] = state.get("final_response") or state.get("llm_response", "")
+        update["final_response"] = state.get("final_response")
         # Preserve the accepted answer status; record memory failure separately
         if answer_already_accepted:
             update["answer_status"] = "ACCEPTED"
