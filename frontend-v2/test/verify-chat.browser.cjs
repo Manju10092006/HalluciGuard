@@ -10,6 +10,32 @@ const frontend = path.resolve(__dirname, '..');
 const next = path.join(frontend, '.next');
 const standalone = path.join(next, 'standalone');
 
+async function checkReportDownload(page, downloads) {
+  const result = page.getByRole('article', { name: 'Verification result' }).first();
+  const button = result.getByRole('button', { name: 'Download this released verification report (JSON)' });
+  const before = downloads.length;
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  assert.equal(download.suggestedFilename(), 'halluciguard-verification-report.json');
+  assert.equal(await download.failure(), null);
+  const payload = fs.readFileSync(await download.path(), 'utf8');
+  const report = JSON.parse(payload);
+  assert.equal(report.schema, 'halluciguard-verification-report/v1');
+  assert.equal(report.answer, 'Fixture: the east gate closes at six.');
+  assert.match(report.release, /not independent verification/);
+  assert.equal(report.claims[0].text, 'The east gate closes at six.');
+  assert.deepEqual(report.passages.map(p => [p.citationStatus, p.reportedOrigin, p.reportedRelationship]), [
+    ['reported_http_url', 'https://example.test', 'Neutral passage'],
+    ['unsupported', null, 'Supports claim'],
+    ['not_reported', null, 'Neutral passage'],
+  ]);
+  assert.equal(report.stages.find(s => s.id === 'corrector').reportedOutcome, 'Not required');
+  for (const hidden of ['RAW DRAFT MARKER', 'UNAPPROVED ANSWER MARKER', 'OVERLIMIT ANSWER MARKER', 'Release fixture', 'https://example.test/hours', 'https:example.test']) {
+    assert.equal(payload.includes(hidden), false, 'report leaked ' + hidden);
+  }
+  assert.equal(downloads.length, before + 1);
+  await result.getByRole('status').getByText('Report download requested.', { exact: false }).waitFor();
+}
+
 async function checkDrawerKeyboard(page) {
   const dialog = page.getByRole('dialog');
   await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]'), null, { timeout: 3000 });
@@ -88,15 +114,20 @@ async function expectDrawerFocusReturned(page, name) {
       await new Promise(resolve => setTimeout(resolve, 500));
     }
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM_BIN || undefined });
-    const context = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1280, height: 900 } });
-    await context.route('**/*', route => /^(http:\/\/127\.0\.0\.1:(18765|18766))(\/|$)/.test(route.request().url()) ? route.continue() : route.abort());
+    const context = await browser.newContext({ acceptDownloads: true, reducedMotion: 'reduce', viewport: { width: 1280, height: 900 } });
+    await context.route('**/*', route => /^(http:\/\/127\.0\.0\.1:(18765|18766))(\/|$)/.test(route.request().url()) || route.request().url().startsWith('blob:http://127.0.0.1:18766/') ? route.continue() : route.abort());
     const page = await context.newPage();
     const errors = [];
+    const downloads = [];
+    page.on('download', item => downloads.push(item));
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin+'/chat', {waitUntil: 'domcontentloaded'});
     await page.getByLabel('Verification input').fill('Release fixture');
     await page.getByRole('button', { name: 'Send query' }).click();
     await page.getByText('Fixture: the east gate closes at six.', { exact: true }).waitFor();
+    assert.equal(downloads.length, 0, 'no automatic download');
+    await checkReportDownload(page, downloads);
+    assert.equal(requests.length, 1, 'download must not contact verifier');
     const traceToggle = page.getByText('Verification pipeline details', { exact: true });
     await traceToggle.focus();
     await traceToggle.press('Enter');
@@ -142,6 +173,9 @@ async function expectDrawerFocusReturned(page, name) {
     await page.getByRole('button', { name: 'Submit claim for verification' }).click();
     await page.getByText('No answer was released.', { exact: true }).waitFor();
     await page.getByText('Human review required', { exact: true }).first().waitFor();
+    const heldCase = page.getByRole('article', { name: 'Verification result' }).filter({ hasText: 'No answer was released.' });
+    assert.equal(await heldCase.getByRole('button', { name: 'Download this released verification report (JSON)' }).count(), 0);
+    assert.equal(downloads.length, 1);
     assert.equal(await page.getByText('RAW DRAFT MARKER', { exact: true }).count(), 0);
     assert.equal(await page.getByText('UNAPPROVED ANSWER MARKER', { exact: true }).count(), 0);
     await page.getByLabel('Verification input').fill('Offline failure fixture');
@@ -151,6 +185,8 @@ async function expectDrawerFocusReturned(page, name) {
     await page.getByRole('button', { name: 'Submit claim for verification' }).click();
     await page.getByRole('status').getByText('No part of that response was shown.', { exact: false }).waitFor();
     assert.equal(await page.getByRole('article', { name: 'Verification result' }).count(), 2);
+    assert.equal(await page.getByRole('button', { name: 'Download this released verification report (JSON)' }).count(), 1);
+    assert.equal(downloads.length, 1);
     assert.equal(await page.getByText('OVERLIMIT ANSWER MARKER', { exact: true }).count(), 0);
     assert.equal(await page.getByText(/OVERLIMIT CLAIM/).count(), 0);
     await page.getByLabel('Verification input').fill('Release fixture');
@@ -159,7 +195,7 @@ async function expectDrawerFocusReturned(page, name) {
     await page.waitForFunction(() => document.querySelectorAll('article[aria-label="Verification result"]').length === 3);
     assert.deepEqual(requests, ['Release fixture', 'Review fixture', 'Offline failure fixture', 'Oversized display fixture', 'Release fixture'].map(q => [q, 'normal']));
     assert.deepEqual(errors, []);
-    console.log('PASS: Desktop Chromium /chat: released answer, citation disclosure, modal keyboard trap/focus return and disabled malformed/missing links, skipped stage, review hides draft, 503 shows no invented result, oversized response withheld and next request succeeds.');
+    console.log('PASS: Desktop Chromium /chat: released answer, explicit JSON report, citation disclosure, modal keyboard trap/focus return and disabled malformed/missing links, skipped stage, review hides draft, 503 shows no invented result, oversized response withheld and next request succeeds.');
     // Five previous calls include failed and over-budget responses. One more
     // reaches the chat limit; a delayed response locks navigation/admission.
     await page.getByLabel('Verification input').fill('Delayed fixture');
@@ -198,13 +234,17 @@ async function expectDrawerFocusReturned(page, name) {
     assert.equal(requests.length, 7);
     assert.deepEqual(errors, []);
     console.log('PASS: Guest history limit, draft retention, in-flight guard, explicit removal and unrelated chat preservation.');
-    const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
-    await mobile.route('**/*', route => /^(http:\/\/127\.0\.0\.1:(18765|18766))(\/|$)/.test(route.request().url()) ? route.continue() : route.abort());
+    const mobile = await browser.newContext({ acceptDownloads: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    await mobile.route('**/*', route => /^(http:\/\/127\.0\.0\.1:(18765|18766))(\/|$)/.test(route.request().url()) || route.request().url().startsWith('blob:http://127.0.0.1:18766/') ? route.continue() : route.abort());
     const phone = await mobile.newPage();
+    const mobileDownloads = [];
+    phone.on('download', item => mobileDownloads.push(item));
     await phone.goto(origin+'/chat', {waitUntil: 'domcontentloaded'});
     await phone.getByLabel('Verification input').fill('Release fixture');
     await phone.getByRole('button', { name: 'Send query' }).click();
     await phone.getByText('Fixture: the east gate closes at six.', { exact: true }).waitFor();
+    assert.equal(mobileDownloads.length, 0, 'no automatic mobile download');
+    await checkReportDownload(phone, mobileDownloads);
     await phone.getByRole('article', { name: 'Verification result' }).getByText('CASE FILE / VERIFICATION').waitFor();
     assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await phone.getByRole('button', { name: /Evidence trace/ }).click();
@@ -225,7 +265,9 @@ async function expectDrawerFocusReturned(page, name) {
     await phone.getByRole('status').getByText('No part of that response was shown.', { exact: false }).waitFor();
     assert.equal(await phone.getByRole('article', { name: 'Verification result' }).count(), 1);
     assert.equal(await phone.getByText('OVERLIMIT ANSWER MARKER', { exact: true }).count(), 0);
-    console.log('PASS: 390px Chromium /chat: released answer, accessible evidence modal and over-budget response not displayed.');
+    assert.equal(await phone.getByRole('button', { name: 'Download this released verification report (JSON)' }).count(), 1);
+    assert.equal(mobileDownloads.length, 1);
+    console.log('PASS: 390px Chromium /chat: released answer, explicit local report, accessible evidence modal and over-budget response not displayed.');
   } finally {
     if (browser) await browser.close();
     app.kill();

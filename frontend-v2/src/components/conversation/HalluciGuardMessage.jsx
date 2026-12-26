@@ -1,12 +1,20 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { BrandMark } from '../common/BrandMark'
 import { VerificationStatus } from './VerificationStatus'
 import { EvidenceTrace } from './EvidenceTrace'
 import { ClaimList } from './ClaimList'
 import { CorrectionView } from './CorrectionView'
 import { AgentActivity } from './AgentActivity'
+import { isReleasedResult, requestVerificationReportDownload } from '../../lib/verification-report.mjs'
 
 export function HalluciGuardMessage({ message, onOpenSource }) {
+  const [downloadNotice, setDownloadNotice] = useState('')
+  const canDownload = isReleasedResult(message)
+  const handleDownload = () => {
+    setDownloadNotice(requestVerificationReportDownload(message)
+      ? 'Report download requested. Review the displayed text before sharing.'
+      : 'Could not request this report download.')
+  }
   return (
     <article className="halluciguard-message-row" aria-label="Verification result">
       <div className="message-header-row">
@@ -20,8 +28,17 @@ export function HalluciGuardMessage({ message, onOpenSource }) {
       <div className="message-body">
         <header className="case-file-heading">
           <span className="case-file-index">CASE FILE / VERIFICATION</span>
-          <span className="case-file-tally">{message.claims?.length || 0} claims / {message.sources?.length || 0} passages</span>
+          <div className="case-file-actions">
+            <span className="case-file-tally">{message.claims?.length || 0} claims / {message.sources?.length || 0} passages</span>
+            {canDownload && (
+              <button type="button" className="case-file-download"
+                aria-label="Download this released verification report (JSON)" onClick={handleDownload}>
+                Download report (JSON)
+              </button>
+            )}
+          </div>
         </header>
+        {downloadNotice && <p className="case-file-diagnostic" role="status">{downloadNotice}</p>}
         {/* Priority 1: Answer text */}
         <div className="answer-text">
           <p className="case-file-answer">{message.text}</p>
@@ -117,6 +134,21 @@ export function HalluciGuardMessage({ message, onOpenSource }) {
           letter-spacing: .10em;
           font-weight: 700;
         }
+        .case-file-actions {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 6px 12px;
+        }
+        .case-file-download {
+          padding: 4px 8px;
+          border: 1px solid var(--border);
+          border-radius: 6px;
+          color: var(--accent);
+          font: inherit;
+          cursor: pointer;
+        }
+        .case-file-download:hover { background: var(--surface-sunken); }
         .case-file-tally, .case-file-diagnostic { color: var(--text-secondary); }
         .case-file-diagnostic {
           font-size: 12px;

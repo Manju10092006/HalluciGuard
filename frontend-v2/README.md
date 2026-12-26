@@ -68,10 +68,26 @@ The evidence drawer is a modal with visible keyboard focus. Closing via
 Escape, backdrop or either close control restores focus to the initiating
 passage button, or the workspace if that button no longer exists.
 
+Only a case whose displayed result is a confirmed backend-reported Judge
+release offers **Download report (JSON)**. The explicit button creates one
+local JSON file, `halluciguard-verification-report.json`, containing that
+case's released answer, displayed claims and passages, and reported stage
+outcomes. It does not add the original user query or read other chats, hidden drafts,
+raw backend metadata, account tokens or browser history. Citation names,
+relationships and excerpts remain reported evidence, not independently
+verified provenance. For privacy the report includes only eligible reported
+URL origins, never paths, query strings or fragments; the evidence drawer
+retains its normalized on-screen URL. Unavailable citations have a status
+and no destination. Held/unconfirmed cases and failed requests do not offer
+a report. Download is user-initiated, uses a temporary local Blob URL and
+does not contact the verifier or add persistence. The UI reports that a
+download was requested, not that the browser saved it. Review the displayed
+text for sensitive content before sharing.
+
 ## Offline contract checks
 
 ```sh
-node --test test/verify-chat.test.mjs test/page-history.test.mjs test/evidence-focus.test.mjs
+node --test test/verify-chat.test.mjs test/page-history.test.mjs test/evidence-focus.test.mjs test/verification-report.test.mjs
 ```
 
 The check includes a loopback HTTP fixture and does not use a live
