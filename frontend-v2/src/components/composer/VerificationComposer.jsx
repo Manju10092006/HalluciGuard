@@ -5,6 +5,7 @@ export function VerificationComposer({
   onSendMessage,
   disabled = false,
   isSticky = false,
+  textOnly = false,
   initialText = '',
   placeholder = 'Paste an AI-generated answer to verify...',
 }) {
@@ -44,11 +45,12 @@ export function VerificationComposer({
   const handleSubmit = () => {
     const trimmed = text.trim()
     if (!trimmed || disabled) return
-    onSendMessage({
+    const admitted = onSendMessage({
       text: trimmed,
       deepVerify,
       evidenceAttachment: attachedEvidence,
     })
+    if (admitted === false) return
     setText('')
     setAttachedEvidence(null)
     if (textareaRef.current) {
@@ -97,11 +99,13 @@ export function VerificationComposer({
           className="composer-textarea"
           disabled={disabled}
           aria-label="Verification input"
+          maxLength={20000}
         />
 
         <div className="composer-toolbar">
           {/* Left action pills */}
           <div className="composer-actions-left">
+            {!textOnly && <>
             <button
               type="button"
               className="action-pill"
@@ -141,6 +145,7 @@ export function VerificationComposer({
               <Sparkles size={13} />
               <span>Deep Verify</span>
             </button>
+            </>}
           </div>
 
           {/* Right submit button */}

@@ -15,7 +15,7 @@ export function Conversation({
 
   const scrollToBottom = (smooth = true) => {
     scrollAnchorRef.current?.scrollIntoView({
-      behavior: smooth ? 'smooth' : 'auto',
+      behavior: smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto',
     })
   }
 

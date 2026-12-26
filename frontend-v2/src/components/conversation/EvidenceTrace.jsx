@@ -25,7 +25,7 @@ export function EvidenceTrace({ summary, sources, onOpenSource }) {
       default:
         return (
           <span className="source-rel-badge rel-context">
-            <Info size={11} /> Context only
+            <Info size={11} /> {relationship || "Relationship not reported"}
           </span>
         )
     }
@@ -44,7 +44,7 @@ export function EvidenceTrace({ summary, sources, onOpenSource }) {
           {isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
           <span className="trigger-title">Evidence trace</span>
           <span className="trigger-bullet">·</span>
-          <span className="trigger-metric">{sources.length} sources</span>
+          <span className="trigger-metric">{sources.length} {sources.length === 1 ? "passage" : "passages"}</span>
           {summary?.supportingCount > 0 && (
             <>
               <span className="trigger-bullet">·</span>
@@ -77,21 +77,26 @@ export function EvidenceTrace({ summary, sources, onOpenSource }) {
                   <div className="trail-card-header">
                     <div className="source-identity">
                       <Globe size={13} className="domain-icon" />
-                      <span className="source-domain">{src.domain}</span>
+                      <span className="source-domain">{src.domain || 'URL unavailable'}</span>
                     </div>
                     {getRelationshipBadge(src.relationship, src.relationshipTone)}
                   </div>
 
+                  {!src.url && src.reportedSource && (
+                    <p className="source-reported-name">Reported source: <bdi>{src.reportedSource}</bdi></p>
+                  )}
                   <h4 className="source-title">{src.title}</h4>
+                  {src.claimNumber && <span className="source-claim-ref">Claim {src.claimNumber}</span>}
                   <p className="source-excerpt">“{src.excerpt}”</p>
 
                   <div className="source-actions">
                     <button
                       type="button"
                       className="open-source-link"
-                      onClick={() => onOpenSource?.(src)}
+                      aria-label={`Inspect passage: ${src.title}`}
+                      onClick={(event) => onOpenSource?.(src, event.currentTarget)}
                     >
-                      <span>Open primary record</span>
+                      <span>Inspect passage</span>
                       <ExternalLink size={12} />
                     </button>
                   </div>
@@ -103,6 +108,12 @@ export function EvidenceTrace({ summary, sources, onOpenSource }) {
       )}
 
       <style>{`
+        .source-claim-ref {
+          display: inline-block;
+          margin: 3px 0;
+          font: 11px/1.4 var(--font-mono, monospace);
+          color: var(--text-secondary);
+        }
         .evidence-trace-container {
           margin: 14px 0 16px;
           border: 1px solid var(--border);
@@ -224,6 +235,7 @@ export function EvidenceTrace({ summary, sources, onOpenSource }) {
         }
 
         .source-identity {
+          min-width: 0;
           display: flex;
           align-items: center;
           gap: 5px;
@@ -233,7 +245,16 @@ export function EvidenceTrace({ summary, sources, onOpenSource }) {
           color: var(--text-muted);
         }
 
+        .source-reported-name {
+          font-size: 12px;
+          color: var(--text-secondary);
+          overflow-wrap: anywhere;
+          margin: 2px 0 5px;
+        }
+
         .source-domain {
+          min-width: 0;
+          overflow-wrap: anywhere;
           font-size: 12px;
           font-weight: 600;
           color: var(--text-secondary);
