@@ -28,6 +28,7 @@ from .auth import (
 )
 from .graph import run_verification
 from .release_boundary import release_view
+from .request_budget import VerificationRequestBudget
 from .runtime_validation import validate_orchestration_startup
 
 logger = logging.getLogger(__name__)
@@ -137,6 +138,9 @@ def _require_verification_origin(request: Request) -> None:
     raise HTTPException(status_code=403, detail="Verification origin is not allowed")
 
 
+# Add the budget first; CORS is outermost so rejected uploads/overload still
+# receive normal CORS headers for allowed origins.
+app.add_middleware(VerificationRequestBudget)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_VERIFICATION_ORIGINS,
