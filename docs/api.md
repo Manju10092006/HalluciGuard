@@ -105,3 +105,17 @@ The two product POST verification aliases share one per-process resource budget 
 The body ceiling is derived from current field maxima (the synthetic maximum escaped-astral JSON request was 8,043,390 bytes and accepted by actual route fixture). It intentionally rejects arbitrary excess JSON whitespace/ignored fields. These limits are not measured production capacity, not per-user authentication/rate limiting, and not distributed concurrency control. A proxy/server may buffer data before the ASGI application; configure and test ingress limits separately. The upload deadline is not a graph execution deadline; an ASGI coroutine cancellation or browser timeout does not prove underlying provider threads or remote work stopped. Do not release an incomplete answer to recover from overload.
 
 Run the existing synthetic API contract tests to exercise actual routes, declared/chunked oversized requests, malformed length/JSON, allowed CORS, deadline/disconnect, maximum schema, and concurrent overload/recovery. No real provider or data is used. A full authenticated, representative load test and measured worker/provider limits remain release gates.
+
+### Supplied credentials and account recovery
+
+The two verification aliases retain the existing anonymous path only when the Authorization header is absent. If any credential is explicitly supplied, resolve its identity before graph/provider work; malformed, invalid, expired, ambiguous duplicate, or missing-account tokens return HTTP 401 with the Bearer challenge and never become an anonymous verification request. An authenticated result is saved only for the already-resolved account; guest results are not automatically saved in account history.
+
+A valid JWT is not an account recovery mechanism. Token lookup requires the subject to exist in the account database and does not recreate or replace rows using token claims. If an account database is lost/reset or the subject was removed, recover the authorized database or reauthenticate/register via the intended flow, rather than resurrect the account from an old token. This prevents a still-valid stale token from replacing a newer account with the same unique email. This does **not** implement per-token revocation, production OAuth verification, a database migration/backup, tenant-complete authorization, provider abuse prevention, or a mandatory login policy for guest verification; those remain distinct release gates.
+
+Run the synthetic auth-admission tests with the existing Python/PyJWT runtime:
+
+```sh
+python -B -m unittest discover -s orchestration/tests -p test_auth_admission_boundary.py -v
+```
+
+The test exercises actual signed synthetic JWTs, disposable in-memory SQLite accounts/history and actual API routes using a graph stub. Google/network/provider access is deliberately forbidden, and no actual account database is opened.
