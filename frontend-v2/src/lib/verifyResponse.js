@@ -12,13 +12,18 @@ export function mapVerifyResponse(resp, content, mode) {
   const evidence = [];
   let evSeq = 0;
   const claims = reports.map((r, i) => {
-    const evIds = (r.evidence || []).map((e) => {
-      const id = e.evidence_id || `e${++evSeq}`;
+    const claimId = r.claim_id || `c${i + 1}`;
+    const evIds = (r.evidence || []).map((e, evidenceIndex) => {
+      // A passage can be reused for multiple claims with a different
+      // relationship to each claim. Scope the UI id to this claim occurrence
+      // so ClaimList cannot link another claim's relationship to this claim.
+      const sourceEvidenceId = e.evidence_id || `e${++evSeq}`;
+      const id = `${claimId}:${sourceEvidenceId}:${evidenceIndex + 1}`;
       const rel = String(e.entailment_label || "").toLowerCase();
       let domain = e.source || "";
       try { domain = new URL(e.url).hostname; } catch {}
       evidence.push({
-        id, source: e.source || "Source", domain,
+        id, source_evidence_id: sourceEvidenceId, source: e.source || "Source", domain,
         title: e.title || "Reference passage",
         relationship: rel.includes("entail") || rel.includes("support") ? "supports"
           : rel.includes("contra") ? "contradicts" : "neutral",
@@ -27,7 +32,7 @@ export function mapVerifyResponse(resp, content, mode) {
       return id;
     });
     return {
-      id: r.claim_id || `c${i + 1}`,
+      id: claimId,
       text: r.claim_text || content,
       status: String(r.verdict || "unverified").toLowerCase().replace(/^verdictlabel\./, ""),
       evidence_ids: evIds,
