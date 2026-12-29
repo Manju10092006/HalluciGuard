@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { verificationErrorMessage } from "@/lib/verificationError";
 import { useChat } from "@/context/ChatContext";
 import { ChatHeader } from "@/components/shell/ChatHeader";
 import { EmptyVerificationState } from "@/components/chat/EmptyVerificationState";
@@ -71,7 +72,7 @@ export default function ChatPage() {
         toast("Correction required", { description: "HalluciGuard found a contradicted claim." });
       }
     } catch (e) {
-      setError(e?.response?.data?.detail || "The verification service didn't respond. Your claim is kept below so you can retry.");
+      setError(verificationErrorMessage(e));
     }
   }, [id, navigate, upsertConversation, settings.deepVerifyDefault, settings.notifyCompleted]);
 
