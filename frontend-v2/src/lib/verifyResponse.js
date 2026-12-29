@@ -2,7 +2,7 @@
 // This is the production path; nothing here fabricates a verdict.
 export function mapVerifyResponse(resp, content, mode) {
   const vs = String(resp?.verification_status || "unverified").toLowerCase();
-  const verdict =
+  let verdict =
     vs.includes("contradict") || vs.includes("hallucinat") ? "contradicted" :
     vs.includes("conflict") ? "conflicted" :
     (vs.includes("verif") && !vs.includes("unverif")) || vs === "supported" ? "supported" :
@@ -38,6 +38,9 @@ export function mapVerifyResponse(resp, content, mode) {
       evidence_ids: evIds,
     };
   });
+  if (evidence.length === 0 && (verdict === "supported" || verdict === "contradicted")) {
+    verdict = "insufficient";
+  }
   const corr = resp?.corrector || resp?.correction_result || {};
   const pipeline = Object.entries(resp?.agent_outcomes || {})
     .filter(([, o]) => o && o.executed)
@@ -45,7 +48,9 @@ export function mapVerifyResponse(resp, content, mode) {
   return {
     verdict,
     answer: resp?.final_response || resp?.draft_response || "",
-    explanation: resp?.judge?.reason || resp?.judge_result?.reason || resp?.detector_note || "",
+    explanation: evidence.length === 0
+      ? "No evidence was returned, so this claim was not verified."
+      : resp?.judge?.reason || resp?.judge_result?.reason || resp?.detector_note || "",
     correction: corr.corrected_text || null,
     original_claim: verdict === "contradicted" ? content : null,
     claims,
