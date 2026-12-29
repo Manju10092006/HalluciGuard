@@ -58,7 +58,7 @@ export default function HistoryPage() {
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
         <label className="flex flex-1 items-center gap-2 rounded-full border border-hg-line bg-hg-surface px-3.5 py-2 text-[13.5px] focus-within:border-hg-accent">
           <Search className="h-4 w-4 text-hg-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by title" className="flex-1 bg-transparent outline-none placeholder:text-hg-muted" data-testid="history-search" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by title" aria-label="Filter verifications by title" className="flex-1 bg-transparent outline-none placeholder:text-hg-muted" data-testid="history-search" />
         </label>
         <div className="flex flex-wrap gap-1.5">
           {FILTERS.map(([id, label]) => (
