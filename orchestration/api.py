@@ -11,7 +11,7 @@ load_dotenv()
 
 from fastapi import FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from services.base_llm_service import BaseLLMService
 
@@ -44,6 +44,14 @@ class VerificationRequest(BaseModel):
     conversation_history: List[ConversationTurnRequest] = Field(default_factory=list, max_length=30, description="Optional conversation context.")
     domain: str = Field(default="general", min_length=1, max_length=64, description="Verification domain (e.g. general, biomedical, finance).")
     request_id: Optional[str] = Field(default=None, max_length=128, description="Optional caller correlation ID.")
+
+    @field_validator("user_query")
+    @classmethod
+    def user_query_must_contain_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("user_query must not be empty or whitespace-only")
+        return value
 
 
 class RegisterRequest(BaseModel):
