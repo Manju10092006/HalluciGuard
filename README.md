@@ -134,13 +134,16 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Add server-side credentials to `.env`, then run one of:
+Add server-side credentials to `.env`, then run the full backend demo or API:
 
 ```powershell
 python demo_7_agents.py --interactive
-python run_server.py
 uvicorn orchestration.api:app --host 0.0.0.0 --port 8000
 ```
+
+`python run_server.py` starts only the standalone Verifier Agent server
+(`agents/verifier_agent/api/main.py`); it does not run the full
+seven-stage orchestration API.
 
 The first model-backed request can take longer while local Transformers models initialize.
 
